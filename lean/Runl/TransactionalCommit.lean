@@ -17,10 +17,10 @@ Every theorem here is designed to be genuinely load-bearing (zero tautologies):
 3. **`certificate_reuse_sound`**: Proves that if `s1` and `s2` agree on
    `D = R ∪ (Post \ W)`, then any post-condition depending only on `Post` has
    the exact same truth value after executing `prog` on `s2` as on `s1`.
-4. **`applyUndoLog_applyWriteLog_eq_id`**: Proves `undo ∘ apply = id` for
+4. **`applyUndoLog_applyWithUndo_eq_id`**: Proves `undo ∘ apply = id` for
    concrete in-place key-value mutation logs (non-trivial rollback, not just a
    shadow-copy pointer swap).
-5. **`reachable_from_valid_receipt_chain` & `canary_budget_telescoping`**:
+5. **`reachable_receipt_chain_and_canary_budget`**:
    Over arbitrary interleavings of `propose`, `commit`, and `rollback`, every
    committed state equals exact replay of its valid pre-state-bound receipt
    chain (ruling out stale receipts), rolled-back transactions spend zero canary
@@ -179,7 +179,7 @@ theorem evalTx_eq_of_agrees_on_reads {K V : Type} [DecidableEq K] [DecidableEq V
       have h2 : s2 k ≠ expected := fun heq => h1 (hk.trans heq)
       simp [evalTx, h1, h2]
 
-/-- The minimal sufficient recheck guard `D = R ∪ (Post \ W)`:
+/-- Sufficient recheck guard `D = R ∪ (Post \ W)` (minimal for read-before-write programs):
 keys read by `prog` plus keys inspected by the post-condition `postKeys` that
 were NOT overwritten by `prog`. -/
 def reuseGuard {K V : Type} [DecidableEq K] (res : TxResult K V) (postKeys : List K) : List K :=

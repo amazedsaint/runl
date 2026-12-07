@@ -43,8 +43,8 @@ Adapting a frozen language model at runtime is deceptively fragile. Four failure
   │ 3. Continual Subspace & Dynamic Skill Pool                          │
   │    (Runl.OrthogonalProjection, Runl.ContinualLearning,              │
   │     Runl.DynamicSkillPool / OrthogonalContinualLearner)             │
-  │    Exact Gram–Schmidt zero forgetting + finite-mistake acquisition; │
-  │    automatic transition to growing skill pool at full rank |Q| = d  │
+  │    Exact Gram–Schmidt zero forgetting + multi-epoch convergence;    │
+  │    full-rank wall |Q| = d signals transition to DynamicSkillPool    │
   ├─────────────────────────────────────────────────────────────────────┤
   │ 4. Mistake-Gated Memory & Transactional Commit Engine               │
   │    (Runl.MistakeCache, Runl.TransactionalCommit)                    │
@@ -71,7 +71,7 @@ cd lean
 lake build
 ```
 
-This builds all 11 Lean modules (`39` build jobs, zero Mathlib download required) and compiles the native verifier CLI at `lean/.lake/build/bin/runl-verify`.
+This compiles the Lean 4 library (`Runl` and all 10 proof/helper modules, plus `Main`, zero Mathlib download required) into the native verifier CLI at `lean/.lake/build/bin/runl-verify` (`39` Lake build jobs).
 
 ### 2. Run the axiom audit
 
@@ -111,7 +111,7 @@ from runl import (
 shield = LogitMarginShield(tau_conf=Fraction(2))
 gate = FixedShareEvidenceGate(num_experts=3, alpha=Fraction(1, 100), base_expert=0)
 
-decision = shield.inspect_logits([Fraction(6), Fraction(4), Fraction(2)])
+decision = shield.inspect_logits([Fraction(7), Fraction(4), Fraction(2)])  # margin = 3 > 2 -> shielded
 gate.step(
     [Fraction(4, 5), Fraction(9, 10), Fraction(1, 2)],
     provenance=Provenance.EXTERNAL,
@@ -126,6 +126,7 @@ assert verdict["ok"]
 cl = OrthogonalContinualLearner(dim=3)
 cl.learn_task([([1, 0, 0], +1)], eta=1)
 cl.learn_task([([1, 1, 0], -1)], eta=1)  # Task 1 score stays bit-identical!
+assert verify_with_lean(cl.to_lean_verify_payload())["ok"]
 
 # 3. Transactional canary-budgeted commits with Lean-checked receipt chains
 tx = TransactionalLearner("v0", initial_canary_loss=Fraction(1, 2), budget_limit=Fraction(1, 10))
@@ -140,12 +141,13 @@ For full API examples—including the PyTorch `SurpriseGatedLadderAdapter` and `
 
 ## What Is Formally Proved
 
-`runl` contains **39 audited theorems** across 9 proof modules plus concrete non-vacuity witnesses and negative mutation counterexamples. Highlights:
+`runl` contains **43 audited theorems** (including 3 negative mutation counterexamples in `AntiVacuity.lean`) plus concrete satisfiability witnesses across its Lean 4 modules. Highlights:
 
-- **Fixed-Share & Shielded Regret (`Runl.EvidenceGate`, `Runl.MarginShield`):** Exact multiplicative Herbster–Warmuth $k$-switching bound over `Rat`, logit margin argmax stability ($|\delta|_{\max} < \mu/2$), and the composite theorem proving margin shielding reduces the base-floor exponent from $T - 1$ to $n_{\text{unshielded}} - 1$.
-- **Continual Learning in the Linear / Frozen-Feature Model (`Runl.OrthogonalProjection`, `Runl.ContinualLearning`):** Simultaneous exact zero forgetting across arbitrary multi-task chains $T_1, \dots, T_K$, exact rational Cauchy–Schwarz and Novikoff mistake bounds ($M\gamma^2 \le \|u^*\|^2 R^2$ tuned and $M\gamma^2 \le \|u^*\|^2(R^2 + 2B_0)$ parameter-free), plus a Bessel-inequality proof that fixed-dimension zero-forgetting freezes completely once $|Q| = d$.
-- **Dynamic Skill Spawning (`Runl.DynamicSkillPool`):** Growing-pool Fixed-Share retention bound $w_0[j](1-\beta)^s(1-\alpha)^t L_{\text{tr}}(j) \le M_{\text{tr}}$ across interleaved skill spawns and observations.
+- **Fixed-Share & Shielded Regret (`Runl.EvidenceGate`, `Runl.MarginShield`):** Exact multiplicative Herbster–Warmuth $k$-switching bound over `Rat`, logit margin argmax stability ($|\delta|_{\max} < \mu/2$), and the composite theorem proving margin shielding reduces the base-floor exponent from $T - 1$ to $n_{\text{unshielded}} - 1$ (and exact `0` regret when $n_{\text{unshielded}} = 0$).
+- **Continual Learning in the Linear / Frozen-Feature Model (`Runl.OrthogonalProjection`, `Runl.ContinualLearning`):** Simultaneous exact zero forgetting across arbitrary multi-task chains $T_1, \dots, T_K$, exact rational Cauchy–Schwarz, general step-size $0 < \eta < 2\gamma/R^2$ and parameter-free Novikoff bounds, **multi-epoch zero-mistake convergence** (`runContinualEpochs_converges`), plus a Bessel-inequality proof that fixed-dimension zero-forgetting freezes completely once $|Q| = d$.
+- **Dynamic Skill Spawning (`Runl.DynamicSkillPool`):** Growing-pool Fixed-Share retention bound $w_0[j](1-\beta)^s(1-\alpha)^t L_{\text{tr}}(j) \le M_{\text{tr}}$ plus the post-birth retention corollary (`spawned_skill_post_birth_retention`) for newly spawned skills.
 - **Provenance, Episodic Memory & Transactional Commits (`Runl.Provenance`, `Runl.MistakeCache`, `Runl.TransactionalCommit`):** 2-trace external-projection noninterference, bounded mistake-gated cache invariants, dynamic-footprint certificate reuse ($D = R \cup (\text{Post} \setminus W)$) over a branching transaction DSL, exact in-place undo logs (`undo ∘ apply = id`), and telescoping canary budgets.
+- **Native Lean Verifier (`runl-verify`):** Independently checks exact-rational JSON traces for `verify_fixed_share`, `verify_receipt_chain`, `verify_dynamic_pool`, and `verify_continual_learning`.
 
 Read the full plain-English theorem guide in **[docs/THEOREMS.md](docs/THEOREMS.md)**.
 

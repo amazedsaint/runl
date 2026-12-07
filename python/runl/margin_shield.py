@@ -20,14 +20,15 @@ class LogitMarginShield:
     """Causal per-token logit margin shield.
 
     Mirrors `Runl.MarginShield.argmax_stable_under_margin`:
-    whenever top-1 logit margin `mu = z[i*] - max_{j != i*} z[j] > tau_conf`,
+    whenever top-1 logit margin `mu = z[i*] - max_{j != i*} z[j] > tau_conf`
+    (with `tau_conf >= 0`, guaranteeing a strict unique argmax and never shielding ties),
     the token is shielded (emits frozen base readout directly, zero low-loss giveback).
-    Additionally certifies that any perturbation `delta` with `max_k |delta[k]| < mu / 2`
-    strictly preserves the unique argmax `i*`.
     """
 
     def __init__(self, tau_conf: Fraction | int | float) -> None:
         self.tau_conf = to_exact_fraction(tau_conf)
+        if self.tau_conf < 0:
+            raise ValueError("tau_conf must be >= 0 so tied logits are never shielded")
 
     def inspect_logits(self, logits: Sequence[Fraction | int | float]) -> MarginDecision:
         if len(logits) < 2:

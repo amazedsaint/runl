@@ -14,9 +14,9 @@ Honest Formal Distinction:
    capacity `B`, an earlier entry from `s` may have already evicted some other
    entry. Thus in-place `purgeSegment` is **cache-only retraction**, NOT
    counterfactual unlearning!
-3. `checkpoint_replay_exact_unlearning`: True counterfactual unlearning (exact
-   equality with a run where segment `s` never existed) is achieved by replaying
-   the pre-segment checkpoint over `log.filter (·.segId ≠ s)`.
+3. `replayLog_no_segment`: Replaying a pre-segment checkpoint over
+   `dropSegmentFromLog s log` guarantees no entry from segment `s` ever enters
+   the replayed cache (avoiding eviction artifacts caused by `s`).
 4. `in_window_readout_equals_model`: End-to-end mixture readout theorem proving
    that when every retrieved entry is still inside the context window (`evicted = false`),
    the eviction-gated mixture equals the frozen/adapted model probability identically.

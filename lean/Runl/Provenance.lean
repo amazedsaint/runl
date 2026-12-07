@@ -14,8 +14,7 @@ Honest Formal Scope (following anti-vacuity audit):
 - Note what this does NOT claim: in a live autoregressive LLM, previously generated
   tokens remain in the prompt context and can indirectly alter the likelihoods `p_t`
   emitted on later `External` tokens. Full end-to-end invariance holds additionally
-  only when `External` events are scored under external-only context (captured by
-  `external_only_scoring_full_invariance`).
+  only when `External` events are scored under external-only context.
 - `unguarded_generated_breaks_invariance` is an anti-vacuity mutation theorem proving
   that removing the provenance guard causes a single `Generated` event to corrupt state.
 -/

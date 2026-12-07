@@ -1,7 +1,9 @@
 """Core types and exact rational codecs mirroring the Lean 4 `Runl` kernel."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum
 from fractions import Fraction
 from typing import Any
@@ -14,20 +16,40 @@ class Provenance(str, Enum):
     GENERATED = "generated"
 
 
-def to_exact_fraction(value: Fraction | int | float | tuple[int, int]) -> Fraction:
-    """Convert numeric input to an exact `Fraction` without decimal string rounding.
+def _is_strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
-    IEEE-754 floats are converted via `Fraction.from_float` to their exact dyadic
-    rational value so the Lean CLI verifies the exact input bit-pattern.
+
+def to_exact_fraction(value: Fraction | int | float | Decimal | tuple[int, int]) -> Fraction:
+    """Convert numeric input to an exact `Fraction` without silent truncation.
+
+    - Booleans are explicitly rejected (`TypeError`).
+    - Non-finite floats (`NaN`, `inf`, `-inf`) are rejected (`ValueError`).
+    - Finite IEEE-754 floats are converted via `Fraction.from_float` to their exact
+      dyadic rational value so the Lean CLI checks the exact input bit-pattern.
+    - `(num, den)` tuples must contain strict non-bool `int` elements with `den != 0`.
     """
+    if isinstance(value, bool):
+        raise TypeError("bool is not a valid rational value")
     if isinstance(value, Fraction):
         return value
     if isinstance(value, int):
         return Fraction(value, 1)
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError(f"Non-finite Decimal is not allowed: {value!r}")
+        return Fraction(value)
     if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"Non-finite float is not allowed: {value!r}")
         return Fraction.from_float(value)
     if isinstance(value, tuple) and len(value) == 2:
-        return Fraction(int(value[0]), int(value[1]))
+        num, den = value
+        if not (_is_strict_int(num) and _is_strict_int(den)):
+            raise TypeError(f"Rational tuple must contain strict ints, got {value!r}")
+        if den == 0:
+            raise ZeroDivisionError("Rational denominator cannot be zero")
+        return Fraction(num, den)
     raise TypeError(f"Unsupported rational input: {type(value)!r}")
 
 
@@ -38,7 +60,14 @@ def frac_to_pair(x: Fraction) -> list[int]:
 
 def pair_to_frac(pair: list[int]) -> Fraction:
     """Decode `[numerator, denominator]` returned by `runl-verify`."""
-    return Fraction(int(pair[0]), int(pair[1]))
+    if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+        raise ValueError(f"Expected [num, den] pair of length 2, got {pair!r}")
+    num, den = pair
+    if not (_is_strict_int(num) and _is_strict_int(den)):
+        raise TypeError(f"Expected strict int [num, den], got {pair!r}")
+    if den == 0:
+        raise ZeroDivisionError("Zero denominator in rational pair")
+    return Fraction(num, den)
 
 
 @dataclass(frozen=True)

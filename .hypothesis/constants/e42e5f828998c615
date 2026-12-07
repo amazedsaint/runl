@@ -1,0 +1,4 @@
+# file: /Users/madhusudanaa/Documents/GitHub/runl/python/runl/continual.py
+# hypothesis_version: 6.135.26
+
+[100, 'alpha', 'beta', 'cmd', 'dim', 'eta', 'eta must be > 0', 'events', 'examples', 'kind', 'likelihoods', 'max_epochs', 'observe', 'spawn', 'tasks', 'verify_dynamic_pool', 'w0', 'x', 'y']

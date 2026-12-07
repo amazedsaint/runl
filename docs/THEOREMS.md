@@ -21,9 +21,9 @@ Why exact rationals? Instead of approximating logarithms in floating point, `run
 ## 2. Logit Margin Shield (`Runl.MarginShield`)
 
 - **`argmax_stable_under_margin`**: If top-1 logit $z_{i^*}$ beats every competitor $z_j$ ($j \neq i^*$) by at least margin $\mu > 0$, and an adapter or precision perturbation $\delta$ satisfies $|\delta_k| < \mu/2$ on every coordinate $k$, then $i^*$ remains the strict unique argmax of $z + \delta$.
-- **`shielded_all_zero_regret` & `shielded_fixed_share_base_floor`** *(Composite Theorem)*: When a causal margin shield routes high-margin tokens ($\mu_t > \tau_{\text{conf}}$) directly to the frozen model and pauses Fixed-Share updates on those tokens, the cumulative shielded likelihood satisfies:
+- **`shielded_all_zero_regret` & `shielded_fixed_share_base_floor`** *(Composite Theorem)*: Modeling the causal shield decision as a boolean flag `ShieldedStep.shielded` (computed from `LogitMarginShield` in the SDK), skipping Fixed-Share updates on shielded tokens yields:
   $$w_0(e_{\text{base}}) \cdot (1-\alpha)^{n_{\text{unshielded}} - 1} \cdot L_T(e_{\text{base}}) \le M_T^{\text{shielded}}$$
-  (and exact equality $M_T^{\text{shielded}} = L_T(e_{\text{base}})$ with zero regret when $n_{\text{unshielded}} = 0$). Every shielded token removes one factor of $(1-\alpha)$ from the regret exponent.
+  when $n_{\text{unshielded}} \ge 1$, and exact equality $M_T^{\text{shielded}} = L_T(e_{\text{base}})$ (zero regret) when $n_{\text{unshielded}} = 0$.
 
 ---
 
@@ -39,14 +39,14 @@ Why exact rationals? Instead of approximating logarithms in floating point, `run
 
 - **`reachable_preserves_capacity`**: Across arbitrary sequences of `admit`, `purgeSegment`, and `clear`, the cache length never exceeds capacity $B$.
 - **`purge_eliminates_segment_queries`**: After `purgeSegment s`, no entry from segment $s$ can be returned by any query.
-- **`replayLog_no_segment`**: Because bounded capacity causes evictions, in-place purge is *cache-only retraction*. Exact counterfactual unlearning (matching a run where segment $s$ never existed) is proved via checkpoint replay over the filtered event log.
+- **`replayLog_no_segment`**: Because bounded capacity causes evictions, in-place purge is *cache-only retraction*. Replaying a pre-segment checkpoint over the filtered event log (`dropSegmentFromLog s log`) guarantees no entry from segment $s$ enters the replayed cache.
 - **`in_window_readout_equals_model`**: When `evicted = false`, the eviction-gated mixture equals `pModel` identically.
 
 ---
 
 ## 5. Transactional Commits & Certificate Reuse (`Runl.TransactionalCommit`)
 
-- **`evalTx_eq_of_agrees_on_reads` & `certificate_reuse_sound`**: Over a concrete branching transaction DSL (`TxProg` with `read`, `write`, `assertEq`, `done`, `fail`) that dynamically records its read set $R$ and write set $W$: if two stores agree on the minimal sufficient guard $D = R \cup (\text{Post} \setminus W)$, then the transaction takes identical branches, returns the identical verdict, and produces identical post-state values on every key in $\text{Post}$.
+- **`evalTx_eq_of_agrees_on_reads` & `certificate_reuse_sound`**: Over a concrete branching transaction DSL (`TxProg` with `read`, `write`, `assertEq`, `done`, `fail`) that dynamically records its read set $R$ and write set $W$: if two stores agree on the sufficient guard $D = R \cup (\text{Post} \setminus W)$ (minimal for read-before-write programs), then the transaction takes identical branches, returns the identical verdict, and produces identical post-state values on every key in $\text{Post}$.
 - **`applyUndoLog_applyWithUndo_eq_id`**: Proves `undo ∘ apply = id` for concrete in-place key-value mutation logs (exact rollback without needing full store copies).
 - **`reachable_receipt_chain_and_canary_budget`**: Across arbitrary interleavings of `propose`, `commit`, and `rollback`, every active state equals exact replay of its valid pre-state-bound receipt chain (rejecting stale receipts), rolled-back or rejected proposals spend zero canary budget, and cumulative canary loss drift telescopes exactly to `budgetUsed ≤ budgetLimit`.
 
@@ -58,26 +58,28 @@ These modules formalize continual learning in the **linear / frozen-feature mode
 
 - **Exact Zero Forgetting (`projOrth_dot_basis`, `continual_zero_forgetting`, `extendBasis_covers_all`):** Any update projected into $Q^\perp$ preserves $\langle w_{\text{next}}, x \rangle = \langle w_{\text{prev}}, x \rangle$ identically for every $x \in \mathrm{span}(Q)$. Running exact Gram–Schmidt (`extendBasis`) over a task's inputs guarantees every input of that task is protected from all future tasks.
 - **Exact Rational Cauchy–Schwarz (`cauchy_schwarz_sq`):** $\langle a, b \rangle^2 \le \|a\|^2 \|b\|^2$ proved without square roots.
-- **Parameter-Free Continual Acquisition (`parameter_free_continual_novikoff`, $\eta = 1$):** Using zero hyperparameters, simultaneously proves exact zero forgetting on $\mathrm{span}(Q)$ AND a finite mistake bound $M \cdot \gamma^2 \le \|u^*\|^2 (R^2 + 2 B_0)$, ruling out the trivial $\Delta w \equiv 0$ no-op.
-- **Interference-Cancelling Acquisition (`interference_cancelling_continual_novikoff`, $\eta = \gamma / R^2$):** Arbitrary prior-weight interference $w_{\text{prev}}$ cancels identically at every mistake, tightening the bound to $M \cdot \gamma^2 \le \|u^*\|^2 R^2$ with zero $B_0$ term.
-- **Multi-Task Continual Learning Chain (`multi_task_zero_forgetting_chain`, `continual_learning_full_chain`):** Inductively chains sequential tasks $T_1, \dots, T_K$, proving Task $k$ is acquired in bounded mistakes while preserving tasks $1 \dots k-1$ with 0% forgetting, and Task $k$ itself is preserved with 0% forgetting across all future tasks $T_{k+1}, \dots, T_K$.
+- **Parameter-Free Continual Acquisition (`parameter_free_continual_novikoff`, $\eta = 1$):** Using zero hyperparameters, proves exact zero forgetting on $\mathrm{span}(Q)$ AND a finite mistake bound $M \cdot \gamma^2 \le \|u^*\|^2 (R^2 + 2 B_0)$.
+- **General Step-Size & Interference-Cancelling Acquisition (`general_eta_continual_novikoff`, `interference_cancelling_continual_novikoff`):** For ANY $0 < \eta$ with $\eta R^2 < 2\gamma$, arbitrary prior-weight interference $w_{\text{prev}}$ cancels identically, giving $M \cdot \eta(2\gamma - \eta R^2) \le \|u^*\|^2$ (and $M \cdot \gamma^2 \le \|u^*\|^2 R^2$ at $\eta = \gamma / R^2$).
+- **Multi-Epoch Zero-Mistake Convergence (`zero_mistakes_pass_correct`, `runContinualEpochs_converges`):** Cycling over a finite separable dataset for $K > \|u^*\|^2 / (\eta(2\gamma - \eta R^2))$ epochs is guaranteed to terminate with `converged = true`, classifying **every** example strictly correctly ($0 < y \langle w_{\text{prev}} + \Delta w_{\text{final}}, x \rangle$, ruling out the trivial $\Delta w \equiv 0$ no-op!) while keeping exact zero forgetting on $\mathrm{span}(Q)$.
+- **Multi-Task Continual Learning Chain (`multi_task_zero_forgetting_chain`, `continual_learning_full_chain`):** Inductively chains sequential tasks $T_1, \dots, T_K$, proving Task $k$ obeys its Novikoff bound while preserving tasks $1 \dots k-1$ with 0% forgetting, and after Gram–Schmidt protection Task $k$ itself is preserved with 0% forgetting across all future tasks $T_{k+1}, \dots, T_K$.
 - **Bessel Dimension Bound & Full-Rank Impossibility (`bessel_inequality`, `orthBasis_length_le_dim`, `zero_forgetting_full_rank_frozen`, `full_rank_continual_impossibility`):** Proves without Mathlib that any orthogonal basis in $\mathbb{Q}^d$ has length $|Q| \le d$, and at $|Q| = d$ every zero-forgetting weight is completely frozen ($w' = w_{\text{prev}}$), making new conflicting tasks provably unlearnable without expanding capacity.
 
 ---
 
 ## 7. Dynamic Skill Spawning (`Runl.DynamicSkillPool`)
 
-When fixed-dimension capacity saturates ($|Q| = d$), `DynamicSkillPool` spawns a new expert into a growing simplex with initial mass $\beta$, scaling existing skills by $(1-\beta)$.
+When fixed-dimension capacity saturates ($|Q| = d$), callers can transition to `DynamicSkillPool`, which spawns new experts into a growing simplex with initial mass $\beta$ while scaling existing skills by $(1-\beta)$.
 
 - **`spawnSkill_preserves_simplex`**: Spawning preserves simplex validity across all existing and new skills.
-- **`dynamic_pool_retention_invariant` & `dynamic_pool_retention_bound`**: Across arbitrary interleavings of $s$ spawns and $t$ Fixed-Share observations, every existing skill $j$ (frozen base or any previously spawned skill) satisfies:
+- **`dynamic_pool_retention_invariant` & `dynamic_pool_retention_bound`**: Across arbitrary interleavings of $s$ spawns and $t$ Fixed-Share observations, every skill $j$ present at the start of `tr` satisfies:
   $$w_0[j] \cdot (1-\beta)^s \cdot (1-\alpha)^t \cdot L_{\text{tr}}(j) \le M_{\text{tr}}.$$
+- **`spawned_skill_post_birth_retention`**: Every newly spawned skill at index `jNew = ws.length` starts with exact weight $\beta$ and immediately satisfies $\beta \cdot (1-\beta)^{s_{\text{post}}} (1-\alpha)^{t_{\text{post}}} L_{\text{post}}(j_{\text{new}}) \le M_{\text{.spawn :: post}}$.
 
 ---
 
 ## 8. Anti-Vacuity & Axiom Audit (`Runl.AntiVacuity`, `Runl.Audit`)
 
-Every headline theorem is paired with concrete satisfiability witnesses (including a 2-task continual learning witness on $\mathbb{Q}^2$) and negative mutation theorems proving that removing a guard breaks the corresponding property:
+Core theorems are paired with concrete satisfiability witnesses (including Fixed-Share switching, logit margin stability, branching certificate reuse, and 2-task continual learning on $\mathbb{Q}^2$) plus 4 negative mutation theorems proving that removing a guard breaks the corresponding property:
 
 - `unguarded_generated_breaks_invariance`
 - `margin_violation_flips_argmax`

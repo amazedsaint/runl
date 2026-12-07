@@ -20,13 +20,14 @@ Proved Theorems:
    catastrophic overwriting!).
 3. `spawnSkill_new_weight`: The newly spawned skill at index `ws.length` receives
    exact initial weight `beta`.
-4. `dynamic_pool_fixed_share_retention`: Across an arbitrary interleaved sequence of
-   Fixed-Share observation steps (`alpha`) and `s` dynamic skill spawns (`beta`),
-   every previously existing skill `j` satisfies the exact multiplicative tracking
-   lower bound:
-     `w_0[j] * (1 - beta)^s * (1 - alpha)^T_stay * L_T(j) ≤ M_T`
-   (where `T_stay` is the number of observation steps strictly before the final step),
-   formally proving unbounded sequential skill retention with bounded overhead!
+4. `dynamic_pool_retention_invariant` & `dynamic_pool_retention_bound`: Across an
+   arbitrary interleaved sequence of `t = countObserves tr` Fixed-Share observation
+   steps (`alpha`) and `s = countSpawns tr` dynamic skill spawns (`beta`), every
+   previously existing skill `j` satisfies the exact multiplicative tracking lower bound:
+     `w_0[j] * (1 - beta)^s * (1 - alpha)^t * L_tr(j) ≤ M_tr`.
+5. `spawned_skill_post_birth_retention`: Every newly spawned skill at index `ws.length`
+   starts with exact weight `beta` and immediately satisfies the post-birth retention
+   bound `beta * (1 - beta)^s_post * (1 - alpha)^t_post * L_post(jNew) ≤ M_{.spawn :: post}`.
 -/
 
 namespace Runl.DynamicSkillPool
@@ -488,5 +489,30 @@ theorem dynamic_pool_retention_bound {alpha beta : Rat}
     rat_mul_le_mul_of_nonneg_left hw_le1 hm_nn
   rw [Rat.mul_one] at hmul
   exact Rat.le_trans hbound hmul
+
+/-- Post-Birth Retention Corollary for Newly Spawned Skills:
+When a brand-new skill is spawned at index `jNew = ws.length` (with birth mass `beta`),
+it immediately satisfies the exact retention bound across all subsequent events `post`:
+```
+  beta * (1 - beta)^(countSpawns post) * (1 - alpha)^(countObserves post) * L_post(jNew)
+    ≤ (runDynamicPool alpha beta ws (.spawn :: post)).2
+```
+-/
+theorem spawned_skill_post_birth_retention {alpha beta : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) (hb0 : 0 ≤ beta) (hb1 : beta ≤ 1)
+    (ws : List Rat) (post : List PoolEvent)
+    (hws : ListOnSimplex ws) (hval : ValidPoolTrace ws.length (.spawn :: post)) :
+    let jNew := ws.length
+    beta * ratPow (1 - beta) (countSpawns post) * ratPow (1 - alpha) (countObserves post) *
+        skillCumLikelihood jNew post ≤
+      (runDynamicPool alpha beta ws (.spawn :: post)).2 := by
+  have hws' : ListOnSimplex (spawnSkill beta ws) := spawnSkill_preserves_simplex hb0 hb1 hws
+  have hjNew : ws.length < (spawnSkill beta ws).length := by rw [spawnSkill_length]; omega
+  have hval' : ValidPoolTrace (spawnSkill beta ws).length post := by
+    rw [spawnSkill_length]; exact hval
+  have hbound := dynamic_pool_retention_bound ha0 ha1 hb0 hb1 ws.length post
+    (spawnSkill beta ws) hjNew hws' hval'
+  rw [spawnSkill_new_weight beta ws] at hbound
+  exact hbound
 
 end Runl.DynamicSkillPool

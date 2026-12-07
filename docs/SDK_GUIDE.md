@@ -73,7 +73,7 @@ mem.admit(mistake=True, entry=e1)
 # Fast cache-only retraction of segment 1
 mem.purge_segment(seg_id=1)
 
-# Exact counterfactual unlearning from a checkpoint + event log
+# Exact counterfactual unlearning from a PRE-SEGMENT checkpoint (must not contain seg 1)
 clean_mem = MistakeGatedEditMemory.replay_without_segment(
     capacity=32,
     checkpoint=[],

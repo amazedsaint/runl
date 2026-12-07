@@ -4,7 +4,7 @@ from __future__ import annotations
 from fractions import Fraction
 from typing import Callable, Iterable
 
-from .types import CacheEntry, to_exact_fraction
+from .types import CacheEntry, _is_strict_int, to_exact_fraction
 
 
 class MistakeGatedEditMemory:
@@ -14,13 +14,14 @@ class MistakeGatedEditMemory:
     - `len(entries) <= capacity` under arbitrary sequences of `admit`, `purge_segment`, `clear`.
     - `purge_segment(seg_id)` eliminates all entries from `seg_id` from the active cache
       (cache-only retraction; does NOT undo prior capacity evictions).
-    - `replay_without_segment(ckpt, log, seg_id)` performs exact counterfactual unlearning.
+    - `replay_without_segment(ckpt, log, seg_id)` replays from a pre-segment checkpoint
+      over the filtered log with zero entries from `seg_id`.
     - `eviction_gated_prob(evicted=False, ...)` equals `p_model` identically.
     """
 
     def __init__(self, capacity: int) -> None:
-        if capacity < 0:
-            raise ValueError("capacity must be >= 0")
+        if not _is_strict_int(capacity) or capacity < 0:
+            raise ValueError("capacity must be a strict int >= 0")
         self.capacity = capacity
         self._entries: list[CacheEntry] = []
 
@@ -32,14 +33,18 @@ class MistakeGatedEditMemory:
         return list(self._entries)
 
     def admit(self, mistake: bool, entry: CacheEntry) -> bool:
-        """Admit `entry` iff `mistake=True`, trimming to `self.capacity` most-recent entries."""
-        if not mistake:
+        """Admit `entry` iff `mistake=True` and `capacity > 0`, trimming to `self.capacity`."""
+        if not isinstance(mistake, bool):
+            raise TypeError(f"mistake must be a bool, got {mistake!r}")
+        if not mistake or self.capacity == 0:
             return False
         self._entries = [entry, *self._entries][: self.capacity]
         return True
 
     def purge_segment(self, seg_id: int) -> int:
         """Cache-only retraction: drop all active entries belonging to `seg_id`."""
+        if not _is_strict_int(seg_id):
+            raise TypeError(f"seg_id must be a strict int, got {seg_id!r}")
         before = len(self._entries)
         self._entries = [e for e in self._entries if e.seg_id != seg_id]
         return before - len(self._entries)
@@ -58,9 +63,23 @@ class MistakeGatedEditMemory:
         log: Iterable[tuple[bool, CacheEntry]],
         drop_seg_id: int,
     ) -> "MistakeGatedEditMemory":
-        """Counterfactual unlearning: replay pre-segment checkpoint over log without `drop_seg_id`."""
+        """Replay from a pre-segment checkpoint over `log` with `drop_seg_id` filtered out.
+
+        Raises `ValueError` if `checkpoint` already contains entries from `drop_seg_id`
+        or exceeds `capacity` (enforcing the Lean precondition `∀ e ∈ ckpt, e.segId ≠ s`).
+        """
+        if not _is_strict_int(drop_seg_id):
+            raise TypeError(f"drop_seg_id must be a strict int, got {drop_seg_id!r}")
+        ckpt_list = list(checkpoint)
+        if len(ckpt_list) > capacity:
+            raise ValueError(f"checkpoint length {len(ckpt_list)} exceeds capacity {capacity}")
+        if any(e.seg_id == drop_seg_id for e in ckpt_list):
+            raise ValueError(
+                f"checkpoint already contains entries from segment {drop_seg_id}; "
+                "counterfactual replay requires a pre-segment checkpoint"
+            )
         mem = cls(capacity)
-        mem._entries = [e for e in checkpoint if e.seg_id != drop_seg_id][:capacity]
+        mem._entries = list(ckpt_list)
         for mistake, entry in log:
             if entry.seg_id != drop_seg_id:
                 mem.admit(mistake, entry)
@@ -74,9 +93,15 @@ class MistakeGatedEditMemory:
         p_mem: Fraction | int | float,
     ) -> Fraction:
         """Eviction-gated mixture probability (`Runl.MistakeCache.evictionGatedProb`)."""
+        if not isinstance(evicted, bool):
+            raise TypeError(f"evicted must be a bool, got {evicted!r}")
+        w = to_exact_fraction(w_mem)
         pm = to_exact_fraction(p_model)
+        pc = to_exact_fraction(p_mem)
+        if not (Fraction(0) <= w <= Fraction(1)):
+            raise ValueError("w_mem must lie in [0, 1]")
+        if not (Fraction(0) <= pm <= Fraction(1)) or not (Fraction(0) <= pc <= Fraction(1)):
+            raise ValueError("p_model and p_mem must lie in [0, 1]")
         if not evicted:
             return pm
-        w = to_exact_fraction(w_mem)
-        pc = to_exact_fraction(p_mem)
         return (Fraction(1) - w) * pm + w * pc

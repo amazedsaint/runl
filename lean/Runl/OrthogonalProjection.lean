@@ -17,8 +17,9 @@ Key Theorems:
    inputs `x ∈ InSpan Q`.
 5. `gram_schmidt_extends_orth_basis`: Appending a nonzero residual `r = projOrth Q u`
    yields a strictly larger valid orthogonal basis `r :: Q`.
-6. `projOrth_zero_of_spanning`: Once `Q` spans `Fin d → Rat` (fixed-dimension capacity
-   exhausted), `projOrth Q v = 0` identically for every `v`.
+6. `bessel_inequality`, `orthBasis_length_le_dim`, `projOrth_zero_of_full_rank`,
+   `zero_forgetting_full_rank_frozen`: Once `Q` reaches full rank `Q.length = d`,
+   `projOrth Q v = 0` identically and any zero-forgetting update is frozen.
 -/
 
 namespace Runl.OrthogonalProjection

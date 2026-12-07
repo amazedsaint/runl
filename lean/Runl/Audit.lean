@@ -54,7 +54,10 @@ with ZERO `sorryAx`, ZERO `Lean.ofReduceBool` (`native_decide`), and ZERO custom
 
 #print axioms Runl.ContinualLearning.cauchy_schwarz_sq
 #print axioms Runl.ContinualLearning.parameter_free_continual_novikoff
+#print axioms Runl.ContinualLearning.general_eta_continual_novikoff
 #print axioms Runl.ContinualLearning.interference_cancelling_continual_novikoff
+#print axioms Runl.ContinualLearning.zero_mistakes_pass_correct
+#print axioms Runl.ContinualLearning.runContinualEpochs_converges
 #print axioms Runl.ContinualLearning.multi_task_zero_forgetting_chain
 #print axioms Runl.ContinualLearning.continual_learning_full_chain
 #print axioms Runl.ContinualLearning.full_rank_continual_impossibility
@@ -62,3 +65,4 @@ with ZERO `sorryAx`, ZERO `Lean.ofReduceBool` (`native_decide`), and ZERO custom
 #print axioms Runl.DynamicSkillPool.spawnSkill_preserves_simplex
 #print axioms Runl.DynamicSkillPool.dynamic_pool_retention_invariant
 #print axioms Runl.DynamicSkillPool.dynamic_pool_retention_bound
+#print axioms Runl.DynamicSkillPool.spawned_skill_post_birth_retention

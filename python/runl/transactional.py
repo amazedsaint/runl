@@ -2,13 +2,15 @@
 
 Mirrors `Runl.TransactionalCommit`:
 - `TrackedStore`: key-value store with dynamic read/write tracking (`R`, `W`),
-  minimal sufficient reuse guard `D = R U (Post \\ W)`, and exact in-place undo log
-  (`apply_with_undo` / `rollback_undo`, proved `undo o apply = id`).
+  sufficient reuse guard `D = R U (Post \\ W)`, deepcopy-safe in-place undo log
+  (`apply_undo`, proved `undo o apply = id`), and automatic exception rollback.
 - `TransactionalLearner`: interleaved `propose` / `commit` / `rollback`
-  engine with pre-state-bound receipt chain and telescoping canary budget.
+  engine with pre-state-bound receipt chain, functional `state -> canary_loss`
+  consistency (blocking canary laundering), and telescoping canary budget.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Callable, Iterable
@@ -27,30 +29,45 @@ class TxExecutionTrace:
         return frozenset(k for k, _ in self.writes)
 
     def reuse_guard_keys(self, post_keys: Iterable[str]) -> frozenset[str]:
-        """Minimal sufficient recheck guard `D = R U (Post \\ W)`."""
+        """Sufficient recheck guard `D = R U (Post \\ W)` (minimal for read-before-write)."""
         return self.reads | (frozenset(post_keys) - self.written_keys)
 
 
 class TrackedStore:
-    """In-place mutable key-value store with exact undo logs and footprint tracking."""
+    """In-place mutable key-value store with exact deepcopy-safe undo logs and footprint tracking.
 
-    _MISSING = object()
+    Normalized to match Lean `Store K V := K -> Option V`: `None` represents an absent
+    key consistently in `__init__`, `write(k, None)`, `snapshot()`, and `agrees_on()`.
+    """
 
     def __init__(self, initial: dict[str, Any] | None = None) -> None:
-        self._data: dict[str, Any] = dict(initial or {})
+        self._data: dict[str, Any] = {
+            k: copy.deepcopy(v)
+            for k, v in (initial or {}).items()
+            if v is not None
+        }
 
     def snapshot(self) -> dict[str, Any]:
-        return dict(self._data)
+        return copy.deepcopy(self._data)
 
     def get(self, key: str) -> Any:
-        return self._data.get(key, None)
+        return copy.deepcopy(self._data.get(key, None))
 
     def run_tracked(self, fn: Callable[["_TxHandle"], Any]) -> tuple[Any, TxExecutionTrace]:
+        """Execute `fn(tx)` while tracking reads/writes; automatically rolls back on exception."""
         reads: set[str] = set()
         writes: list[tuple[str, Any]] = []
         undo: list[tuple[str, Any]] = []
         handle = _TxHandle(self._data, reads, writes, undo)
-        result = fn(handle)
+        try:
+            result = fn(handle)
+        except Exception:
+            for key, old_val in reversed(undo):
+                if old_val is None:
+                    self._data.pop(key, None)
+                else:
+                    self._data[key] = copy.deepcopy(old_val)
+            raise
         trace = TxExecutionTrace(
             reads=frozenset(reads),
             writes=tuple(writes),
@@ -61,10 +78,10 @@ class TrackedStore:
     def apply_undo(self, trace: TxExecutionTrace) -> None:
         """Apply recorded reverse undo log in place (`applyUndoLog_applyWithUndo_eq_id`)."""
         for key, old_val in trace.undo_log:
-            if old_val is self._MISSING:
+            if old_val is None:
                 self._data.pop(key, None)
             else:
-                self._data[key] = old_val
+                self._data[key] = copy.deepcopy(old_val)
 
     def agrees_on(self, keys: Iterable[str], other: dict[str, Any]) -> bool:
         return all(self._data.get(k, None) == other.get(k, None) for k in keys)
@@ -85,16 +102,17 @@ class _TxHandle:
 
     def read(self, key: str) -> Any:
         self._reads.add(key)
-        return self._data.get(key, None)
+        return copy.deepcopy(self._data.get(key, None))
 
     def write(self, key: str, value: Any) -> None:
-        old_val = self._data[key] if key in self._data else TrackedStore._MISSING
+        old_val = copy.deepcopy(self._data.get(key, None))
+        stored_val = None if value is None else copy.deepcopy(value)
         self._undo.append((key, old_val))
-        self._writes.append((key, value))
-        if value is None:
+        self._writes.append((key, stored_val))
+        if stored_val is None:
             self._data.pop(key, None)
         else:
-            self._data[key] = value
+            self._data[key] = stored_val
 
 
 class TransactionalLearner:
@@ -102,11 +120,12 @@ class TransactionalLearner:
 
     Mirrors `Runl.TransactionalCommit.stepEngine` and
     `reachable_receipt_chain_and_canary_budget`:
-    - Active state can only advance via a pre-state-bound receipt where BOTH
-      `verifier_ok` and `canary_ok` pass and `budget_used + delta <= budget_limit`.
+    - Active state advances ONLY via a pre-state-bound receipt where BOTH
+      `verifier_ok is True` and `canary_ok is True` and `budget_used + delta <= budget_limit`.
+    - Enforces functional consistency of `canaryLoss : State -> Rat` so revisiting
+      a previously seen state with a lower fake canary loss cannot launder budget.
     - Rolled-back and rejected proposals leave active state untouched and spend
       zero canary budget.
-    - Cumulative canary drift satisfies `canary(active) - canary(s0) == budget_used <= budget_limit`.
     """
 
     def __init__(
@@ -124,6 +143,7 @@ class TransactionalLearner:
         self.active_state: str = initial_state
         self.active_canary_loss: Fraction = self.initial_canary_loss
         self.budget_used: Fraction = Fraction(0)
+        self._state_canary: dict[str, Fraction] = {initial_state: self.initial_canary_loss}
         self._pending: tuple[str, Fraction] | None = None
         self.ledger: list[CommitReceipt] = []
 
@@ -135,13 +155,18 @@ class TransactionalLearner:
         self._pending = None
 
     def commit(self, verifier_ok: bool, canary_ok: bool) -> CommitReceipt | None:
+        if not isinstance(verifier_ok, bool) or not isinstance(canary_ok, bool):
+            raise TypeError("verifier_ok and canary_ok must be strict booleans")
         if self._pending is None:
             return None
         cand_state, cand_canary = self._pending
         self._pending = None
-        delta = cand_canary - self.active_canary_loss
         if not (verifier_ok and canary_ok):
             return None
+        # Functional consistency check for `canaryLoss : State -> Rat`
+        if cand_state in self._state_canary and self._state_canary[cand_state] != cand_canary:
+            return None
+        delta = cand_canary - self.active_canary_loss
         if self.budget_used + delta > self.budget_limit:
             return None
         receipt = CommitReceipt(
@@ -152,6 +177,7 @@ class TransactionalLearner:
             verifier_ok=True,
             canary_ok=True,
         )
+        self._state_canary[cand_state] = cand_canary
         self.active_state = cand_state
         self.active_canary_loss = cand_canary
         self.budget_used += delta
