@@ -1,0 +1,155 @@
+"""Exact-rational Herbster-Warmuth Fixed-Share Evidence Gate with Margin Shielding.
+
+Directly mirrors `RuntimeLearn.EvidenceGate` and `RuntimeLearn.MarginShield`.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from fractions import Fraction
+from typing import Sequence
+
+from .types import Provenance, StreamEvent, frac_to_pair, to_exact_fraction
+
+
+@dataclass(frozen=True)
+class GateStepResult:
+    mixture_likelihood: Fraction
+    used_shield: bool
+    quarantined: bool
+    weights_after: tuple[Fraction, ...]
+
+
+class FixedShareEvidenceGate:
+    """Provenance-quarantined, margin-shielded Fixed-Share mixture over `E` experts.
+
+    Guarantees proved in Lean 4 (`RuntimeLearn.EvidenceGate` & `RuntimeLearn.MarginShield`):
+    - Generated tokens (`Provenance.GENERATED`) never mutate `weights` or `cum_mix`.
+    - Shielded external tokens emit `p[base_expert]` directly and do NOT advance `weights`.
+    - Cumulative shielded mixture likelihood satisfies:
+        `cum_mix >= w0[base] * (1 - alpha)^(n_unshielded - 1) * cum_base`
+      (or exact equality `cum_mix == cum_base` when `n_unshielded == 0`).
+    """
+
+    def __init__(
+        self,
+        num_experts: int,
+        alpha: Fraction | int | float = Fraction(1, 1000),
+        base_expert: int = 0,
+        w0: Sequence[Fraction | int | float] | None = None,
+    ) -> None:
+        if num_experts < 1:
+            raise ValueError("num_experts must be >= 1")
+        if not (0 <= base_expert < num_experts):
+            raise ValueError("base_expert out of range")
+        self.num_experts = num_experts
+        self.alpha = to_exact_fraction(alpha)
+        if not (Fraction(0) <= self.alpha <= Fraction(1)):
+            raise ValueError("alpha must lie in [0, 1]")
+        self.base_expert = base_expert
+        if w0 is None:
+            init = tuple(Fraction(1, num_experts) for _ in range(num_experts))
+        else:
+            init = tuple(to_exact_fraction(x) for x in w0)
+            if len(init) != num_experts:
+                raise ValueError("len(w0) must equal num_experts")
+            if sum(init, Fraction(0)) != Fraction(1) or any(x < 0 for x in init):
+                raise ValueError("w0 must lie on the exact probability simplex")
+        self.w0: tuple[Fraction, ...] = init
+        self.weights: tuple[Fraction, ...] = init
+        self.cum_mix: Fraction = Fraction(1)
+        self.cum_base: Fraction = Fraction(1)
+        self.n_external: int = 0
+        self.n_generated_quarantined: int = 0
+        self.n_unshielded: int = 0
+        self.trace: list[StreamEvent] = []
+
+    def step(
+        self,
+        likelihoods: Sequence[Fraction | int | float],
+        provenance: Provenance = Provenance.EXTERNAL,
+        shielded: bool = False,
+        obs: object = None,
+    ) -> GateStepResult:
+        p = tuple(to_exact_fraction(x) for x in likelihoods)
+        if len(p) != self.num_experts:
+            raise ValueError(f"Expected {self.num_experts} likelihoods, got {len(p)}")
+        if any(x <= 0 for x in p):
+            raise ValueError("All expert likelihoods must be strictly positive")
+
+        ev = StreamEvent(provenance=provenance, shielded=shielded, likelihoods=p, obs=obs)
+        self.trace.append(ev)
+
+        if provenance == Provenance.GENERATED:
+            self.n_generated_quarantined += 1
+            return GateStepResult(
+                mixture_likelihood=p[self.base_expert],
+                used_shield=False,
+                quarantined=True,
+                weights_after=self.weights,
+            )
+
+        self.n_external += 1
+        self.cum_base *= p[self.base_expert]
+
+        if shielded:
+            m = p[self.base_expert]
+            self.cum_mix *= m
+            return GateStepResult(
+                mixture_likelihood=m,
+                used_shield=True,
+                quarantined=False,
+                weights_after=self.weights,
+            )
+
+        self.n_unshielded += 1
+        m = sum((w * pi for w, pi in zip(self.weights, p)), Fraction(0))
+        self.cum_mix *= m
+        one_minus_alpha = Fraction(1) - self.alpha
+        share = self.alpha / Fraction(self.num_experts)
+        new_weights = tuple(
+            one_minus_alpha * (w * pi / m) + share
+            for w, pi in zip(self.weights, p)
+        )
+        self.weights = new_weights
+        return GateStepResult(
+            mixture_likelihood=m,
+            used_shield=False,
+            quarantined=False,
+            weights_after=self.weights,
+        )
+
+    def certified_floor_bound(self) -> Fraction:
+        """Exact Lean-proved lower bound on `cum_mix` relative to `cum_base`."""
+        if self.n_unshielded == 0:
+            return self.cum_base
+        return (
+            self.w0[self.base_expert]
+            * ((Fraction(1) - self.alpha) ** (self.n_unshielded - 1))
+            * self.cum_base
+        )
+
+    def log_loss_regret_upper_bound_nats(self) -> float:
+        """Human-readable upper bound in nats: `Loss_mix - Loss_base <= bound`."""
+        if self.n_unshielded == 0:
+            return 0.0
+        w_base = float(self.w0[self.base_expert])
+        a = float(self.alpha)
+        return math.log(1.0 / w_base) + (self.n_unshielded - 1) * math.log(1.0 / (1.0 - a))
+
+    def to_lean_verify_payload(self) -> dict:
+        """Serialize the exact session trace for `runtime-learn-verify`."""
+        return {
+            "cmd": "verify_fixed_share",
+            "alpha": frac_to_pair(self.alpha),
+            "base_expert": self.base_expert,
+            "w0": [frac_to_pair(x) for x in self.w0],
+            "events": [
+                {
+                    "provenance": ev.provenance.value,
+                    "shielded": ev.shielded,
+                    "likelihoods": [frac_to_pair(x) for x in ev.likelihoods],
+                }
+                for ev in self.trace
+            ],
+        }

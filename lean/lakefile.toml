@@ -1,0 +1,10 @@
+name = "runtimeLearn"
+version = "0.1.0"
+defaultTargets = ["RuntimeLearn", "runtime-learn-verify"]
+
+[[lean_lib]]
+name = "RuntimeLearn"
+
+[[lean_exe]]
+name = "runtime-learn-verify"
+root = "Main"
