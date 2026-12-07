@@ -2,11 +2,11 @@
 
 **Formally verified runtime and continual learning for frozen language models.**
 
-[![Lean 4.36.0](https://img.shields.io/badge/Lean-4.36.0-blue)](#verifying-the-proofs)
-[![Zero Sorry](https://img.shields.io/badge/proofs-0%20sorry%20%7C%200%20warnings-brightgreen)](#what-is-formally-proved)
-[![Standard Axioms](https://img.shields.io/badge/axioms-standard%20only-brightgreen)](#verifying-the-proofs)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)](#quickstart)
-[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+[![Lean 4.36.0](docs/badges/lean.svg)](#1-build-the-lean-proofs-and-verifier-binary)
+[![Zero Sorry](docs/badges/proofs.svg)](#what-is-formally-proved)
+[![Standard Axioms](docs/badges/axioms.svg)](#2-run-the-axiom-audit)
+[![Python 3.11+](docs/badges/python.svg)](#quickstart)
+[![License: MIT](docs/badges/license.svg)](LICENSE)
 
 `runl` pairs a **self-contained Lean 4.36.0 formal kernel** (zero Mathlib dependencies, zero `sorry`, standard axioms only) with a **1-to-1 Python & PyTorch SDK** and a **compiled Lean receipt verifier (`runl-verify`)**.
 
