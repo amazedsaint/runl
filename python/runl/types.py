@@ -1,4 +1,4 @@
-"""Core types and exact rational codecs mirroring the Lean 4 `RuntimeLearn` kernel."""
+"""Core types and exact rational codecs mirroring the Lean 4 `Runl` kernel."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,7 +8,7 @@ from typing import Any
 
 
 class Provenance(str, Enum):
-    """Token provenance tag mirroring `RuntimeLearn.Provenance.Provenance`."""
+    """Token provenance tag mirroring `Runl.Provenance.Provenance`."""
 
     EXTERNAL = "external"
     GENERATED = "generated"
@@ -32,12 +32,12 @@ def to_exact_fraction(value: Fraction | int | float | tuple[int, int]) -> Fracti
 
 
 def frac_to_pair(x: Fraction) -> list[int]:
-    """Encode an exact `Fraction` as `[numerator, denominator]` for `runtime-learn-verify`."""
+    """Encode an exact `Fraction` as `[numerator, denominator]` for `runl-verify`."""
     return [int(x.numerator), int(x.denominator)]
 
 
 def pair_to_frac(pair: list[int]) -> Fraction:
-    """Decode `[numerator, denominator]` returned by `runtime-learn-verify`."""
+    """Decode `[numerator, denominator]` returned by `runl-verify`."""
     return Fraction(int(pair[0]), int(pair[1]))
 
 
@@ -53,7 +53,7 @@ class StreamEvent:
 
 @dataclass(frozen=True)
 class CacheEntry:
-    """Segment-tagged episodic memory entry mirroring `RuntimeLearn.MistakeCache.CacheEntry`."""
+    """Segment-tagged episodic memory entry mirroring `Runl.MistakeCache.CacheEntry`."""
 
     seg_id: int
     key: Any
@@ -62,7 +62,7 @@ class CacheEntry:
 
 @dataclass(frozen=True)
 class CommitReceipt:
-    """Pre-state-bound commit receipt mirroring `RuntimeLearn.TransactionalCommit.CommitReceipt`."""
+    """Pre-state-bound commit receipt mirroring `Runl.TransactionalCommit.CommitReceipt`."""
 
     pre_state: str
     post_state: str

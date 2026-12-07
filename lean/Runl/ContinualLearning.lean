@@ -1,6 +1,6 @@
 import Std
-import RuntimeLearn.RatExtras
-import RuntimeLearn.OrthogonalProjection
+import Runl.RatExtras
+import Runl.OrthogonalProjection
 
 /-!
 Formally Verified Continual Learning (Linear / Frozen-Feature Model):
@@ -34,10 +34,10 @@ Five load-bearing theorems (zero Mathlib, zero `sorry`, standard axioms only):
    forgetting in fixed dimension `d`.
 -/
 
-namespace RuntimeLearn.ContinualLearning
+namespace Runl.ContinualLearning
 
-open RuntimeLearn.RatExtras
-open RuntimeLearn.OrthogonalProjection
+open Runl.RatExtras
+open Runl.OrthogonalProjection
 
 /-- Exact rational Cauchy–Schwarz inequality: `(⟨a, b⟩)² ≤ ‖a‖² · ‖b‖²`. -/
 theorem cauchy_schwarz_sq {d : Nat} (a b : Vec d) :
@@ -443,4 +443,4 @@ theorem full_rank_continual_impossibility {d : Nat} {Q : List (Vec d)}
   rw [hfrozen]
   grind
 
-end RuntimeLearn.ContinualLearning
+end Runl.ContinualLearning

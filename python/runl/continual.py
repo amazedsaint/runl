@@ -1,9 +1,9 @@
 """Exact-rational orthogonal-subspace continual learner and dynamic skill pool.
 
 Directly mirrors:
-- `RuntimeLearn.OrthogonalProjection` (exact Gram-Schmidt basis & `projOrth`)
-- `RuntimeLearn.ContinualLearning` (multi-task orthogonal perceptron with exact zero forgetting)
-- `RuntimeLearn.DynamicSkillPool` (growing-pool Fixed-Share skill spawning)
+- `Runl.OrthogonalProjection` (exact Gram-Schmidt basis & `projOrth`)
+- `Runl.ContinualLearning` (multi-task orthogonal perceptron with exact zero forgetting)
+- `Runl.DynamicSkillPool` (growing-pool Fixed-Share skill spawning)
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ class TaskRunResult:
 class OrthogonalContinualLearner:
     """Exact-rational multi-task orthogonal-projected continual learner.
 
-    Proved guarantees (`RuntimeLearn.ContinualLearning.continual_learning_full_chain`):
+    Proved guarantees (`Runl.ContinualLearning.continual_learning_full_chain`):
     - Every update during Task `k` stays strictly in `Q^perp`, preserving exact
       predictions `dot(w, x) == dot(w_prev, x)` on ALL prior tasks `1..k-1`.
     - After Task `k` finishes, `extend_basis` protects all Task `k` inputs via exact
@@ -125,7 +125,7 @@ class OrthogonalContinualLearner:
 
 
 class DynamicSkillPool:
-    """Dynamically growing Fixed-Share expert pool mirroring `RuntimeLearn.DynamicSkillPool`.
+    """Dynamically growing Fixed-Share expert pool mirroring `Runl.DynamicSkillPool`.
 
     Proved guarantee (`dynamic_pool_retention_bound`):
     Across arbitrary interleavings of `s` skill spawns (`beta`) and `t` Fixed-Share

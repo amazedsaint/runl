@@ -1,4 +1,4 @@
-"""Mistake-gated, segment-tagged episodic memory mirroring `RuntimeLearn.MistakeCache`."""
+"""Mistake-gated, segment-tagged episodic memory mirroring `Runl.MistakeCache`."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -10,7 +10,7 @@ from .types import CacheEntry, to_exact_fraction
 class MistakeGatedEditMemory:
     """Bounded FIFO mistake-gated episodic memory with segment-tagged retraction.
 
-    Formal properties proved in `RuntimeLearn.MistakeCache`:
+    Formal properties proved in `Runl.MistakeCache`:
     - `len(entries) <= capacity` under arbitrary sequences of `admit`, `purge_segment`, `clear`.
     - `purge_segment(seg_id)` eliminates all entries from `seg_id` from the active cache
       (cache-only retraction; does NOT undo prior capacity evictions).
@@ -73,7 +73,7 @@ class MistakeGatedEditMemory:
         p_model: Fraction | int | float,
         p_mem: Fraction | int | float,
     ) -> Fraction:
-        """Eviction-gated mixture probability (`RuntimeLearn.MistakeCache.evictionGatedProb`)."""
+        """Eviction-gated mixture probability (`Runl.MistakeCache.evictionGatedProb`)."""
         pm = to_exact_fraction(p_model)
         if not evicted:
             return pm

@@ -1,6 +1,6 @@
 """Exact-rational Herbster-Warmuth Fixed-Share Evidence Gate with Margin Shielding.
 
-Directly mirrors `RuntimeLearn.EvidenceGate` and `RuntimeLearn.MarginShield`.
+Directly mirrors `Runl.EvidenceGate` and `Runl.MarginShield`.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class GateStepResult:
 class FixedShareEvidenceGate:
     """Provenance-quarantined, margin-shielded Fixed-Share mixture over `E` experts.
 
-    Guarantees proved in Lean 4 (`RuntimeLearn.EvidenceGate` & `RuntimeLearn.MarginShield`):
+    Guarantees proved in Lean 4 (`Runl.EvidenceGate` & `Runl.MarginShield`):
     - Generated tokens (`Provenance.GENERATED`) never mutate `weights` or `cum_mix`.
     - Shielded external tokens emit `p[base_expert]` directly and do NOT advance `weights`.
     - Cumulative shielded mixture likelihood satisfies:
@@ -138,7 +138,7 @@ class FixedShareEvidenceGate:
         return math.log(1.0 / w_base) + (self.n_unshielded - 1) * math.log(1.0 / (1.0 - a))
 
     def to_lean_verify_payload(self) -> dict:
-        """Serialize the exact session trace for `runtime-learn-verify`."""
+        """Serialize the exact session trace for `runl-verify`."""
         return {
             "cmd": "verify_fixed_share",
             "alpha": frac_to_pair(self.alpha),

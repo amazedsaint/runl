@@ -1,11 +1,11 @@
-"""runtime-learn-sdk: Lean 4 formally verified runtime-learning SDK for frozen models."""
+"""runl: Lean 4 formally verified runtime-learning SDK for frozen models."""
 
 from .continual import DynamicSkillPool, OrthogonalContinualLearner, TaskRunResult
 from .evidence_gate import FixedShareEvidenceGate, GateStepResult
 from .lean_bridge import DEFAULT_LEAN_BIN, LeanVerificationError, verify_with_lean
 from .margin_shield import LogitMarginShield, MarginDecision
 from .mistake_cache import MistakeGatedEditMemory
-from .transactional import TrackedStore, TransactionalRuntimeLearner, TxExecutionTrace
+from .transactional import TrackedStore, TransactionalLearner, TxExecutionTrace
 from .types import (
     CacheEntry,
     CommitReceipt,
@@ -32,7 +32,7 @@ __all__ = [
     "StreamEvent",
     "TaskRunResult",
     "TrackedStore",
-    "TransactionalRuntimeLearner",
+    "TransactionalLearner",
     "TxExecutionTrace",
     "frac_to_pair",
     "pair_to_frac",

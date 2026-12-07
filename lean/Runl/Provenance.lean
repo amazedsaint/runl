@@ -1,6 +1,6 @@
 import Std
-import RuntimeLearn.RatExtras
-import RuntimeLearn.EvidenceGate
+import Runl.RatExtras
+import Runl.EvidenceGate
 
 /-!
 Provenance Quarantine & Causal Prefix Invariance.
@@ -20,9 +20,9 @@ Honest Formal Scope (following anti-vacuity audit):
   that removing the provenance guard causes a single `Generated` event to corrupt state.
 -/
 
-namespace RuntimeLearn.Provenance
+namespace Runl.Provenance
 
-open RuntimeLearn.EvidenceGate
+open Runl.EvidenceGate
 
 /-- Provenance tag separating externally revealed evidence from model-sampled tokens. -/
 inductive Provenance where
@@ -147,4 +147,4 @@ theorem unguarded_generated_breaks_invariance :
       (runUnguarded 0 (fun p x => p + x) st0 tr2).param := by
   exact ⟨rfl, by simp [runUnguarded]⟩
 
-end RuntimeLearn.Provenance
+end Runl.Provenance

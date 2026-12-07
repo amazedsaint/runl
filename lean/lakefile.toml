@@ -1,10 +1,10 @@
-name = "runtimeLearn"
+name = "runl"
 version = "0.1.0"
-defaultTargets = ["RuntimeLearn", "runtime-learn-verify"]
+defaultTargets = ["Runl", "runl-verify"]
 
 [[lean_lib]]
-name = "RuntimeLearn"
+name = "Runl"
 
 [[lean_exe]]
-name = "runtime-learn-verify"
+name = "runl-verify"
 root = "Main"

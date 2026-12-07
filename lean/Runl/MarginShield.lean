@@ -1,6 +1,6 @@
 import Std
-import RuntimeLearn.RatExtras
-import RuntimeLearn.EvidenceGate
+import Runl.RatExtras
+import Runl.EvidenceGate
 
 /-!
 Logit Margin Stability & Composite Shielded Fixed-Share Theorem.
@@ -19,10 +19,10 @@ Two load-bearing results (zero Mathlib, exact `Rat`):
    with `0` regret when `n_u = 0`).
 -/
 
-namespace RuntimeLearn.MarginShield
+namespace Runl.MarginShield
 
-open RuntimeLearn.RatExtras
-open RuntimeLearn.EvidenceGate
+open Runl.RatExtras
+open Runl.EvidenceGate
 
 /-- Rational absolute value bound `|x| < b` expressed as `-b < x ∧ x < b`. -/
 def absLt (x b : Rat) : Prop := -b < x ∧ x < b
@@ -201,4 +201,4 @@ theorem shielded_fixed_share_base_floor {E : Nat} (hE : 0 < E) {alpha : Rat}
     rw [hlhs]
     exact hmul
 
-end RuntimeLearn.MarginShield
+end Runl.MarginShield

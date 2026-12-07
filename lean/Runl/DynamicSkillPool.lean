@@ -1,5 +1,5 @@
 import Std
-import RuntimeLearn.RatExtras
+import Runl.RatExtras
 
 /-!
 Dynamic Skill Spawning (`GrowingFixedShare`):
@@ -29,9 +29,9 @@ Proved Theorems:
    formally proving unbounded sequential skill retention with bounded overhead!
 -/
 
-namespace RuntimeLearn.DynamicSkillPool
+namespace Runl.DynamicSkillPool
 
-open RuntimeLearn.RatExtras
+open Runl.RatExtras
 
 /-- Exact sum of a list of rationals. -/
 def ratListSum : List Rat → Rat
@@ -489,4 +489,4 @@ theorem dynamic_pool_retention_bound {alpha beta : Rat}
   rw [Rat.mul_one] at hmul
   exact Rat.le_trans hbound hmul
 
-end RuntimeLearn.DynamicSkillPool
+end Runl.DynamicSkillPool

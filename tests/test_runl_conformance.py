@@ -1,4 +1,4 @@
-"""End-to-end Python SDK + Lean 4 `runtime-learn-verify` conformance tests."""
+"""End-to-end Python SDK + Lean 4 `runl-verify` conformance tests."""
 from __future__ import annotations
 
 import random
@@ -12,7 +12,7 @@ import torch.nn as nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
-from runtime_learn_sdk import (
+from runl import (
     CacheEntry,
     DynamicSkillPool,
     LogitMarginShield,
@@ -21,11 +21,11 @@ from runtime_learn_sdk import (
     OrthogonalContinualLearner,
     Provenance,
     TrackedStore,
-    TransactionalRuntimeLearner,
+    TransactionalLearner,
     pair_to_frac,
     verify_with_lean,
 )
-from runtime_learn_sdk.torch_adapter import SurpriseGatedLadderAdapter
+from runl.torch_adapter import SurpriseGatedLadderAdapter
 
 
 def test_fixed_share_and_margin_shield_lean_conformance() -> None:
@@ -164,7 +164,7 @@ def test_tracked_store_undo_and_certificate_reuse_guard() -> None:
 
 
 def test_transactional_commit_receipt_chain_and_poison_rejection() -> None:
-    learner = TransactionalRuntimeLearner(
+    learner = TransactionalLearner(
         initial_state="v0",
         initial_canary_loss=Fraction(1, 2),
         budget_limit=Fraction(1, 10),

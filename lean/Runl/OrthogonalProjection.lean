@@ -1,5 +1,5 @@
 import Std
-import RuntimeLearn.RatExtras
+import Runl.RatExtras
 
 /-!
 Exact Rational Orthogonal Subspace Projection & Continual Zero Forgetting.
@@ -21,9 +21,9 @@ Key Theorems:
    exhausted), `projOrth Q v = 0` identically for every `v`.
 -/
 
-namespace RuntimeLearn.OrthogonalProjection
+namespace Runl.OrthogonalProjection
 
-open RuntimeLearn.RatExtras
+open Runl.RatExtras
 
 /-- Vector in `ℚ^d`. -/
 abbrev Vec (d : Nat) := Fin d → Rat
@@ -539,4 +539,4 @@ theorem zero_forgetting_full_rank_frozen {d : Nat} {Q : List (Vec d)}
   unfold vSub at hi
   grind
 
-end RuntimeLearn.OrthogonalProjection
+end Runl.OrthogonalProjection

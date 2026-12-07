@@ -1,13 +1,13 @@
 import Std
 
 /-!
-Exact rational arithmetic helpers for `RuntimeLearn`.
+Exact rational arithmetic helpers for `Runl`.
 
 Kept strictly within Lean 4.36 `Std` (zero Mathlib dependency) so proofs build
 in seconds and depend only on standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
 -/
 
-namespace RuntimeLearn.RatExtras
+namespace Runl.RatExtras
 
 /-- Sum of a function over `Fin n`. -/
 def finSum {n : Nat} (f : Fin n → Rat) : Rat :=
@@ -250,4 +250,4 @@ theorem finSum_pos_of_pos {n : Nat} {f : Fin n → Rat}
     0 < finSum f :=
   listSum_pos_of_mem_pos (List.finRange n) (fun j _ => hnn j) (List.mem_finRange i) hpos
 
-end RuntimeLearn.RatExtras
+end Runl.RatExtras

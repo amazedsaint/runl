@@ -1,4 +1,4 @@
-"""Logit Margin Shield mirroring `RuntimeLearn.MarginShield`."""
+"""Logit Margin Shield mirroring `Runl.MarginShield`."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -19,7 +19,7 @@ class MarginDecision:
 class LogitMarginShield:
     """Causal per-token logit margin shield.
 
-    Mirrors `RuntimeLearn.MarginShield.argmax_stable_under_margin`:
+    Mirrors `Runl.MarginShield.argmax_stable_under_margin`:
     whenever top-1 logit margin `mu = z[i*] - max_{j != i*} z[j] > tau_conf`,
     the token is shielded (emits frozen base readout directly, zero low-loss giveback).
     Additionally certifies that any perturbation `delta` with `max_k |delta[k]| < mu / 2`

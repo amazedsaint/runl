@@ -1,13 +1,13 @@
 import Std
-import RuntimeLearn.RatExtras
-import RuntimeLearn.EvidenceGate
-import RuntimeLearn.MarginShield
-import RuntimeLearn.Provenance
-import RuntimeLearn.MistakeCache
-import RuntimeLearn.TransactionalCommit
-import RuntimeLearn.OrthogonalProjection
-import RuntimeLearn.ContinualLearning
-import RuntimeLearn.DynamicSkillPool
+import Runl.RatExtras
+import Runl.EvidenceGate
+import Runl.MarginShield
+import Runl.Provenance
+import Runl.MistakeCache
+import Runl.TransactionalCommit
+import Runl.OrthogonalProjection
+import Runl.ContinualLearning
+import Runl.DynamicSkillPool
 
 /-!
 Anti-Vacuity Witnesses & Negative Mutation Theorems.
@@ -20,14 +20,14 @@ Following formal-verification best practices:
    strictly violates the corresponding invariant.
 -/
 
-namespace RuntimeLearn.AntiVacuity
+namespace Runl.AntiVacuity
 
-open RuntimeLearn.RatExtras
-open RuntimeLearn.EvidenceGate
-open RuntimeLearn.MarginShield
-open RuntimeLearn.Provenance
-open RuntimeLearn.MistakeCache
-open RuntimeLearn.TransactionalCommit
+open Runl.RatExtras
+open Runl.EvidenceGate
+open Runl.MarginShield
+open Runl.Provenance
+open Runl.MistakeCache
+open Runl.TransactionalCommit
 
 private theorem rat_div_pos_nat (a b : Nat) (ha : 0 < a) (hb : 0 < b) :
     (0 : Rat) < (a : Rat) / (b : Rat) :=
@@ -234,4 +234,4 @@ example :
     exact Rat.mul_inv_cancel 1 (by decide)
   simpa [hdiv1] using h
 
-end RuntimeLearn.AntiVacuity
+end Runl.AntiVacuity

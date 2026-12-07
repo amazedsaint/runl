@@ -1,13 +1,13 @@
 import Lean.Data.Json
-import RuntimeLearn
+import Runl
 
 /-!
-Executable Lean 4 Receipt & Trace Verifier (`runtime-learn-verify`).
+Executable Lean 4 Receipt & Trace Verifier (`runl-verify`).
 
 Reads canonical JSON from stdin using exact integer/rational `(num, den)` pairs
 (zero float parsing or rounding) and executes the exact Lean 4 functions proved in
-`RuntimeLearn.EvidenceGate`, `RuntimeLearn.MarginShield`, `RuntimeLearn.Provenance`,
-and `RuntimeLearn.TransactionalCommit`.
+`Runl.EvidenceGate`, `Runl.MarginShield`, `Runl.Provenance`,
+and `Runl.TransactionalCommit`.
 
 Commands (JSON field `"cmd"`):
 1. `"verify_fixed_share"`: Runs exact rational Fixed-Share (with optional provenance
@@ -19,9 +19,9 @@ Commands (JSON field `"cmd"`):
 -/
 
 open Lean (Json ToJson toJson)
-open RuntimeLearn.RatExtras
-open RuntimeLearn.EvidenceGate
-open RuntimeLearn.MarginShield
+open Runl.RatExtras
+open Runl.EvidenceGate
+open Runl.MarginShield
 
 private def parseRat (j : Json) : Except String Rat := do
   match j with

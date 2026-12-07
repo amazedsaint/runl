@@ -1,4 +1,4 @@
-"""Bridge invoking the compiled Lean 4 `runtime-learn-verify` executable."""
+"""Bridge invoking the compiled Lean 4 `runl-verify` executable."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_LEAN_BIN = (
-    Path(__file__).resolve().parents[2] / "lean" / ".lake" / "build" / "bin" / "runtime-learn-verify"
+    Path(__file__).resolve().parents[2] / "lean" / ".lake" / "build" / "bin" / "runl-verify"
 )
 
 
@@ -31,6 +31,6 @@ def verify_with_lean(payload: dict[str, Any], binary_path: Path | None = None) -
     )
     if proc.returncode != 0:
         raise LeanVerificationError(
-            f"runtime-learn-verify exited {proc.returncode}: {proc.stdout.strip()} {proc.stderr.strip()}"
+            f"runl-verify exited {proc.returncode}: {proc.stdout.strip()} {proc.stderr.strip()}"
         )
     return json.loads(proc.stdout)

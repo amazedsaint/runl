@@ -1,10 +1,10 @@
 """Transactional commit engine, dynamic-footprint certificate reuse, and undo-log rollback.
 
-Mirrors `RuntimeLearn.TransactionalCommit`:
+Mirrors `Runl.TransactionalCommit`:
 - `TrackedStore`: key-value store with dynamic read/write tracking (`R`, `W`),
   minimal sufficient reuse guard `D = R U (Post \\ W)`, and exact in-place undo log
   (`apply_with_undo` / `rollback_undo`, proved `undo o apply = id`).
-- `TransactionalRuntimeLearner`: interleaved `propose` / `commit` / `rollback`
+- `TransactionalLearner`: interleaved `propose` / `commit` / `rollback`
   engine with pre-state-bound receipt chain and telescoping canary budget.
 """
 from __future__ import annotations
@@ -97,10 +97,10 @@ class _TxHandle:
             self._data[key] = value
 
 
-class TransactionalRuntimeLearner:
+class TransactionalLearner:
     """`propose -> verify -> receipt -> commit | rollback` runtime adapter controller.
 
-    Mirrors `RuntimeLearn.TransactionalCommit.stepEngine` and
+    Mirrors `Runl.TransactionalCommit.stepEngine` and
     `reachable_receipt_chain_and_canary_budget`:
     - Active state can only advance via a pre-state-bound receipt where BOTH
       `verifier_ok` and `canary_ok` pass and `budget_used + delta <= budget_limit`.
@@ -159,7 +159,7 @@ class TransactionalRuntimeLearner:
         return receipt
 
     def to_lean_verify_payload(self) -> dict[str, Any]:
-        """Serialize the receipt ledger for independent verification by `runtime-learn-verify`."""
+        """Serialize the receipt ledger for independent verification by `runl-verify`."""
         return {
             "cmd": "verify_receipt_chain",
             "initial_state": self.initial_state,

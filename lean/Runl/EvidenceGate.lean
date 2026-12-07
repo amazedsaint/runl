@@ -1,5 +1,5 @@
 import Std
-import RuntimeLearn.RatExtras
+import Runl.RatExtras
 
 /-!
 Exact-rational Bayesian Model Averaging and Herbster–Warmuth Fixed-Share
@@ -16,9 +16,9 @@ with zero floating-point rounding and zero transcendental approximations. Taking
   (bounded linear-in-`T` cost `≈ αT`, tightened to `n_unshielded - 1` when paired with `MarginShield`).
 -/
 
-namespace RuntimeLearn.EvidenceGate
+namespace Runl.EvidenceGate
 
-open RuntimeLearn.RatExtras
+open Runl.RatExtras
 
 /-- A probability vector over `E` experts lies on the simplex. -/
 def OnSimplex {E : Nat} (w : Fin E → Rat) : Prop :=
@@ -360,4 +360,4 @@ theorem fixed_share_base_floor {E : Nat} (hE : 0 < E) {alpha : Rat}
   rw [hsched_eq] at hbound
   exact hbound
 
-end RuntimeLearn.EvidenceGate
+end Runl.EvidenceGate

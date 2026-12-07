@@ -1,5 +1,5 @@
 import Std
-import RuntimeLearn.RatExtras
+import Runl.RatExtras
 
 /-!
 Mistake-Gated, Segment-Tagged Episodic Memory & Retraction.
@@ -22,7 +22,7 @@ Honest Formal Distinction:
    the eviction-gated mixture equals the frozen/adapted model probability identically.
 -/
 
-namespace RuntimeLearn.MistakeCache
+namespace Runl.MistakeCache
 
 /-- Identifier for a logical dialogue or document segment. -/
 abbrev SegId := Nat
@@ -182,4 +182,4 @@ theorem in_window_readout_equals_model (wMem pModel pMem : Rat) :
   simp only [Bool.false_eq_true, ↓reduceIte]
   grind
 
-end RuntimeLearn.MistakeCache
+end Runl.MistakeCache

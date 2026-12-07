@@ -1,5 +1,5 @@
 import Std
-import RuntimeLearn.RatExtras
+import Runl.RatExtras
 
 /-!
 Transactional Commit Kernel, Dynamic-Footprint Certificate Reuse (`D = R ∪ (Post \ W)`),
@@ -27,7 +27,7 @@ Every theorem here is designed to be genuinely load-bearing (zero tautologies):
    budget, and total canary drift equals the exact telescoping sum `≤ budget`.
 -/
 
-namespace RuntimeLearn.TransactionalCommit
+namespace Runl.TransactionalCommit
 
 /-! ### Part 1: Concrete Branching Transaction DSL & Dynamic Footprint Soundness -/
 
@@ -435,4 +435,4 @@ theorem reachable_receipt_chain_and_canary_budget {State : Type} [DecidableEq St
   rw [hfinal.2.2.1]
   exact hle
 
-end RuntimeLearn.TransactionalCommit
+end Runl.TransactionalCommit
