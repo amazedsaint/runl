@@ -1,4 +1,0 @@
-# file: /Users/madhusudanaa/Documents/GitHub/runl/python/runl/lean_bridge.py
-# hypothesis_version: 6.135.26
-
-[30.0, '.lake', 'RUNL_VERIFY_BIN', 'bin', 'build', 'lean', 'ok', 'runl-verify']

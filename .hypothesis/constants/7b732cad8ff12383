@@ -1,4 +1,0 @@
-# file: /Users/madhusudanaa/Documents/GitHub/runl/python/runl/transactional.py
-# hypothesis_version: 6.135.26
-
-['_TxHandle', 'budget_limit', 'cmd', 'initial_canary_loss', 'initial_state', 'receipts', 'verify_receipt_chain']

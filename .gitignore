@@ -2,6 +2,7 @@ lean/.lake/
 __pycache__/
 *.pyc
 .pytest_cache/
+.hypothesis/
 .venv/
 dist/
 *.egg-info/
