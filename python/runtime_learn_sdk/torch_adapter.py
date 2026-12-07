@@ -1,8 +1,8 @@
 """Optional PyTorch implementation of the Surprise- & Margin-Gated Ladder Runtime Adapter.
 
-Connects the formally verified kernel (`Provenance`, `FastWeaveMarginShield`,
-`FixedShareEvidenceGate`) directly to frozen PyTorch/HuggingFace backbones such as
-`Qwen3.5-0.8B` without backpropagating through the frozen model.
+Connects the formally verified kernel (`Provenance`, `LogitMarginShield`,
+`FixedShareEvidenceGate`) directly to any frozen PyTorch/HuggingFace language model
+without backpropagating through the frozen backbone.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class SurpriseGatedLadderAdapter(nn.Module):
     - Zero-initialized output projections (`B_slow=0, B_fast=0`) guarantee step-0
       identity with the frozen backbone.
     - `fast` low-rank delta adapts online per session on top of a frozen or slow prior,
-      attacking the per-document cold-start failure (`+0.74%` from zero init).
+      avoiding per-document cold-start overfitting from a zero prior.
     - `surprise_gated_loss` masks out `Generated` tokens AND already-confident tokens
       (`base_nll <= tau_surp`), eliminating self-contamination and low-loss giveback.
     - `shielded_logits` routes high-margin tokens (`margin > tau_conf`) directly to
@@ -90,7 +90,7 @@ class SurpriseGatedLadderAdapter(nn.Module):
         base_logits: torch.Tensor,
         adapted_logits: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Apply causal FastWeave logit margin shield.
+        """Apply causal logit margin shield.
 
         Returns `(out_logits, shielded_mask)` where `shielded_mask[t] == True`
         means `margin(base_logits[t]) > tau_conf` and `out_logits[t] == base_logits[t]`.

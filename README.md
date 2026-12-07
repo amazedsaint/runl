@@ -1,8 +1,8 @@
 # `runtime-learn-sdk`
 
-A **Lean 4.36.0 formally verified** kernel and Python SDK for **provenance- and margin-gated runtime learning on frozen language models**.
+A **Lean 4.36.0 formally verified** kernel and Python/PyTorch SDK for **provenance- and margin-gated runtime and continual learning on frozen language models**.
 
-Built directly from the verified findings across `research/`, `edit-native-memory/`, `ledger-release/`, `loop/`, and `veritasvm/`, this repository establishes a zero-`sorry`, zero-Mathlib (`Std`-only) formal specification in Lean 4, compiles it into a native executable verifier (`runtime-learn-verify`), and mirrors that kernel 1-to-1 in a Python + optional PyTorch SDK.
+This repository is completely self-contained: it provides a zero-`sorry`, zero-Mathlib (`Std`-only) formal specification in Lean 4, compiles that specification into a native executable verifier (`runtime-learn-verify`), and mirrors the verified kernel 1-to-1 in a Python + optional PyTorch SDK.
 
 ---
 
@@ -13,7 +13,7 @@ External Evidence (User / Tool / Retrieved Doc / Verified Edit)
    │   (Generated tokens quarantined at update boundary)
    ▼
 ┌──────────────────────────────────────────────────────────────┐
-│ 1. FastWeave Margin Shield (MarginShield.lean)               │
+│ 1. Logit Margin Shield (MarginShield.lean)                   │
 │    • High margin (μ > τ_conf) ──▶ Frozen Model (0 giveback)  │
 │    • Low margin / Surprised   ──▶ Adapted Mixture            │
 ├──────────────────────────────────────────────────────────────┤
@@ -45,7 +45,7 @@ All proofs compile under **Lean 4.36.0** with **zero `sorry`**, **zero warnings*
 | `EvidenceGate.lean` | `bma_exact_telescoping`, `bma_dominates_every_expert` | Exact multiplicative BMA ($\alpha=0$) identity $M_T = \sum_e w_0(e) L_T(e) \ge w_0(e^*) L_T(e^*)$. |
 | `EvidenceGate.lean` | `fixed_share_k_switch_bound` | Full multiplicative Herbster–Warmuth $k$-switching bound: $w_0(e_0)(1-\alpha)^{T-1-k}(\alpha/E)^k \prod_t p_t(e_t) \le M_T$ for any non-empty schedule. |
 | `EvidenceGate.lean` | `fixed_share_base_floor` | Bounded-cost floor relative to frozen base expert: $w_0(e_{\text{base}})(1-\alpha)^{T-1} L_T(e_{\text{base}}) \le M_T$. |
-| `MarginShield.lean` | `argmax_stable_under_margin` | FastWeave logit margin stability: $\mu \le z_{i^*} - z_j$ and $\forall k, |\delta_k| < \mu/2 \implies \arg\max(z+\delta) = i^*$. |
+| `MarginShield.lean` | `argmax_stable_under_margin` | Logit margin stability: $\mu \le z_{i^*} - z_j$ and $\forall k, |\delta_k| < \mu/2 \implies \arg\max(z+\delta) = i^*$. |
 | `MarginShield.lean` | `shielded_all_zero_regret`, `shielded_fixed_share_base_floor` | **Composite predictable-subsequence theorem:** skipping Fixed-Share on shielded tokens drops the regret exponent strictly from $T-1$ to $n_{\text{unshielded}} - 1$ (and exact 0 regret when $n_{\text{unshielded}}=0$). |
 | `Provenance.lean` | `external_projection_noninterference`, `causal_prefix_invariance` | 2-trace hyperproperty: identical `External` projections yield identical adapter & gate states regardless of interleaved `Generated` tokens; predictions depend strictly on prefix $< t$. |
 | `MistakeCache.lean` | `reachable_preserves_capacity`, `purge_eliminates_segment_queries`, `replayLog_no_segment`, `in_window_readout_equals_model` | Reachable capacity invariant $\le B$, cache-only segment purge, exact counterfactual replay unlearning, and in-window zero perturbation. |
@@ -85,4 +85,31 @@ lake env lean RuntimeLearn/Audit.lean
 # 3. Run the Python SDK + cross-language Lean verifier conformance tests
 cd ..
 python3 -m pytest -v
+```
+
+### Python SDK Example
+
+```python
+from fractions import Fraction
+from runtime_learn_sdk import (
+    FixedShareEvidenceGate,
+    LogitMarginShield,
+    OrthogonalContinualLearner,
+    Provenance,
+    verify_with_lean,
+)
+
+# 1. Provenance-quarantined, margin-shielded Fixed-Share gate
+shield = LogitMarginShield(tau_conf=Fraction(2))
+gate = FixedShareEvidenceGate(num_experts=3, alpha=Fraction(1, 100), base_expert=0)
+dec = shield.inspect_logits([Fraction(6), Fraction(4), Fraction(2)])
+gate.step([Fraction(4, 5), Fraction(9, 10), Fraction(1, 2)],
+          provenance=Provenance.EXTERNAL, shielded=dec.shielded)
+verdict = verify_with_lean(gate.to_lean_verify_payload())
+assert verdict["ok"]
+
+# 2. Exact zero-forgetting orthogonal continual learner
+learner = OrthogonalContinualLearner(dim=3)
+learner.learn_task([([1, 0, 0], +1)], eta=1)
+learner.learn_task([([1, 1, 0], -1)], eta=1)
 ```

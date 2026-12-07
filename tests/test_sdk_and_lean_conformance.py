@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from runtime_learn_sdk import (
     CacheEntry,
     DynamicSkillPool,
-    FastWeaveMarginShield,
+    LogitMarginShield,
     FixedShareEvidenceGate,
     MistakeGatedEditMemory,
     OrthogonalContinualLearner,
@@ -82,8 +82,8 @@ def test_provenance_quarantine_exact_noninterference() -> None:
     assert v1["cum_mix"] == v2["cum_mix"]
 
 
-def test_fastweave_margin_stability_and_violation() -> None:
-    shield = FastWeaveMarginShield(tau_conf=Fraction(3, 2))
+def test_logit_margin_stability_and_violation() -> None:
+    shield = LogitMarginShield(tau_conf=Fraction(3, 2))
     logits = [Fraction(6), Fraction(4), Fraction(2)]  # margin = 2 > 3/2
     dec = shield.inspect_logits(logits)
     assert dec.top1_index == 0

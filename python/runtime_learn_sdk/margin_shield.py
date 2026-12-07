@@ -1,4 +1,4 @@
-"""FastWeave Logit Margin Shield mirroring `RuntimeLearn.MarginShield`."""
+"""Logit Margin Shield mirroring `RuntimeLearn.MarginShield`."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ class MarginDecision:
     shielded: bool
 
 
-class FastWeaveMarginShield:
+class LogitMarginShield:
     """Causal per-token logit margin shield.
 
     Mirrors `RuntimeLearn.MarginShield.argmax_stable_under_margin`:

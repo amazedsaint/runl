@@ -3,10 +3,10 @@ import RuntimeLearn.RatExtras
 import RuntimeLearn.EvidenceGate
 
 /-!
-FastWeave Logit Margin Stability & Composite Shielded Fixed-Share Theorem.
+Logit Margin Stability & Composite Shielded Fixed-Share Theorem.
 
 Two load-bearing results (zero Mathlib, exact `Rat`):
-1. `argmax_stable_under_margin`: Exact rational FastWeave logit margin stability.
+1. `argmax_stable_under_margin`: Exact rational logit margin stability.
    If top-1 logit `z i*` beats every `z j` (`j ≠ i*`) by at least `μ > 0`, and
    every coordinate perturbation satisfies `|δ k| < μ / 2`, then `i*` remains the
    strict unique argmax of `z + δ`.
@@ -27,7 +27,7 @@ open RuntimeLearn.EvidenceGate
 /-- Rational absolute value bound `|x| < b` expressed as `-b < x ∧ x < b`. -/
 def absLt (x b : Rat) : Prop := -b < x ∧ x < b
 
-/-- FastWeave Exact Logit Margin Stability Theorem:
+/-- Exact Logit Margin Stability Theorem:
 If `iStar` has top-1 margin at least `μ` over every competitor `j ≠ iStar`, and
 perturbation `δ` satisfies `|δ k| < μ / 2` for all `k`, then `iStar` stays the
 strict unique argmax after adding `δ`. -/

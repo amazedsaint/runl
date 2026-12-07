@@ -2,7 +2,7 @@ import Std
 import RuntimeLearn.RatExtras
 
 /-!
-Mistake-Gated, Segment-Tagged Episodic Memory & Edit-Native Retraction.
+Mistake-Gated, Segment-Tagged Episodic Memory & Retraction.
 
 Honest Formal Distinction:
 1. `reachable_preserves_capacity`: Under arbitrary sequences of `admit`,
@@ -24,7 +24,7 @@ Honest Formal Distinction:
 
 namespace RuntimeLearn.MistakeCache
 
-/-- Segment identifier matching `edit-native-memory` `Seg` spans. -/
+/-- Identifier for a logical dialogue or document segment. -/
 abbrev SegId := Nat
 
 /-- An entry stored in the bounded episodic cache. -/
@@ -166,7 +166,7 @@ theorem replayLog_no_segment {Key Val : Type} (cap : Nat) (s : SegId)
     rw [List.mem_filter] at hmem
     simpa using hmem.2
 
-/-- Eviction-gated readout mixture (`research/src/memory.py`):
+/-- Eviction-gated readout mixture:
 When `evicted = false`, the memory mixing weight is gated to `0` so the final
 readout probability equals `pModel` identically. -/
 def evictionGatedProb (evicted : Bool) (wMem : Rat) (pModel pMem : Rat) : Rat :=

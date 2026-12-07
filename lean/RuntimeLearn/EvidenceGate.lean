@@ -3,7 +3,7 @@ import RuntimeLearn.RatExtras
 
 /-!
 Exact-rational Bayesian Model Averaging and Herbster–Warmuth Fixed-Share
-Evidence Gate (`research/src/online.py:fixed_share`, `evidence_gate.py`).
+Evidence Gate.
 
 All inequalities are proved in exact multiplicative (likelihood) form over `Rat`
 with zero floating-point rounding and zero transcendental approximations. Taking

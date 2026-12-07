@@ -3,7 +3,7 @@
 from .continual import DynamicSkillPool, OrthogonalContinualLearner, TaskRunResult
 from .evidence_gate import FixedShareEvidenceGate, GateStepResult
 from .lean_bridge import DEFAULT_LEAN_BIN, LeanVerificationError, verify_with_lean
-from .margin_shield import FastWeaveMarginShield, MarginDecision
+from .margin_shield import LogitMarginShield, MarginDecision
 from .mistake_cache import MistakeGatedEditMemory
 from .transactional import TrackedStore, TransactionalRuntimeLearner, TxExecutionTrace
 from .types import (
@@ -21,7 +21,7 @@ __all__ = [
     "CommitReceipt",
     "DEFAULT_LEAN_BIN",
     "DynamicSkillPool",
-    "FastWeaveMarginShield",
+    "LogitMarginShield",
     "FixedShareEvidenceGate",
     "GateStepResult",
     "LeanVerificationError",

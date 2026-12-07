@@ -81,7 +81,7 @@ example :
     hw0 hp0 (by intro pe hpe; simp at hpe; rcases hpe with rfl; simpa using hp1)
   simpa [countSwitches] using h
 
-/-- Concrete Witness 2: FastWeave margin stability on a 3-token vocabulary (`μ = 2`, `|δ| = 1/2 < 1`). -/
+/-- Concrete Witness 2: Logit margin stability on a 3-token vocabulary (`μ = 2`, `|δ| = 1/2 < 1`). -/
 example :
     let z : Fin 3 → Rat := fun i => if i.val = 0 then 6 else if i.val = 1 then 4 else 2
     let δ : Fin 3 → Rat := fun i => if i.val = 0 then -(1 : Rat) / 2 else (1 : Rat) / 2
@@ -125,7 +125,7 @@ example :
       simp only [absLt]
       refine ⟨by grind, hhalf_lt1⟩
 
-/-- Negative Mutation 1: Violating the FastWeave margin (`|δ| = 1 > μ/2` when `μ = 1`) flips argmax! -/
+/-- Negative Mutation 1: Violating the logit margin (`|δ| = 1 > μ/2` when `μ = 1`) flips argmax! -/
 theorem margin_violation_flips_argmax :
     let z : Fin 2 → Rat := fun i => if i.val = 0 then 5 else 4
     let δ : Fin 2 → Rat := fun i => if i.val = 0 then -1 else 1
