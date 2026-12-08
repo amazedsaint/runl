@@ -614,18 +614,34 @@ def test_v2_torch_margin_gated_early_exit_recalib_and_mixture() -> None:
     with pytest.raises(ValueError):
         MarginGatedLadderAdapter(d_model=d, tau_conf=float("nan"))
 
-    # 5. Shuffled Slow-Skill consolidation freezes fast_* and lm_head cleanly
+    # 5. KL-anchored Slow-Skill consolidation + canary early stopping freezes fast_* and lm_head cleanly
     for p in adapter.fast_parameters():
         p.grad = None
     fast_before = {k: v.clone() for k, v in adapter.fast_state_snapshot().items()}
     losses = adapter.consolidate_slow_skill(
-        head, h_last, targets, margins, h_mid=h_mid, is_external_mask=ext, epochs=2, batch_size=8
+        head,
+        h_last,
+        targets,
+        margins,
+        h_mid=h_mid,
+        is_external_mask=ext,
+        epochs=2,
+        batch_size=8,
+        kl_beta=0.5,
+        canary_data=(h_last, h_mid, targets, margins),
     )
     assert len(losses) == 2 and all(math.isfinite(x) for x in losses)
     assert all(p.grad is None for p in adapter.fast_parameters())
     assert head.weight.grad is None
     for k, v in adapter.fast_state_snapshot().items():
         assert torch.equal(v, fast_before[k])
+
+    # Activation deadzone guarantees 100% bit-exact p_base when w_adapt < deadzone
+    p_dead, sh_dead = adapter.shielded_probability_mixture(
+        base_logits, corrupt_logits, w_base=0.95, w_adapt=0.05, activation_deadzone=0.10
+    )
+    assert bool(sh_dead.all().item()) is True
+    assert torch.equal(p_dead, torch.softmax(base_logits.float(), dim=-1))
 
     # 6. verify_readout_parity passes on matching LM and fails closed on NaN logits
     class _DummyBody(nn.Module):

@@ -108,9 +108,13 @@ class SurpriseGatedLadderAdapter(nn.Module):
 
         if use_recalib_head:
             assert vocab_size is not None
+            self.slow_recalib_log_scale = nn.Parameter(torch.zeros(1))
+            self.slow_recalib_bias = nn.Parameter(torch.zeros(vocab_size))
             self.fast_recalib_log_scale = nn.Parameter(torch.zeros(1))
             self.fast_recalib_bias = nn.Parameter(torch.zeros(vocab_size))
         else:
+            self.register_parameter("slow_recalib_log_scale", None)
+            self.register_parameter("slow_recalib_bias", None)
             self.register_parameter("fast_recalib_log_scale", None)
             self.register_parameter("fast_recalib_bias", None)
 
@@ -133,7 +137,25 @@ class SurpriseGatedLadderAdapter(nn.Module):
         return params
 
     def slow_parameters(self) -> list[nn.Parameter]:
-        return list(self.slow_A.parameters()) + list(self.slow_B.parameters())
+        params = list(self.slow_A.parameters()) + list(self.slow_B.parameters())
+        if self.slow_recalib_log_scale is not None:
+            params.append(self.slow_recalib_log_scale)
+        if self.slow_recalib_bias is not None:
+            params.append(self.slow_recalib_bias)
+        return params
+
+    def slow_state_snapshot(self) -> dict[str, torch.Tensor]:
+        return {
+            k: v.detach().clone()
+            for k, v in self.state_dict().items()
+            if k.startswith("slow_")
+        }
+
+    def load_slow_state_snapshot(self, snap: dict[str, torch.Tensor]) -> None:
+        bad_keys = [k for k in snap if not k.startswith("slow_")]
+        if bad_keys:
+            raise ValueError(f"Snapshot may only contain slow_* keys, got {bad_keys}")
+        self.load_state_dict(snap, strict=False)
 
     def fast_state_snapshot(self) -> dict[str, torch.Tensor]:
         return {
@@ -193,11 +215,20 @@ class SurpriseGatedLadderAdapter(nn.Module):
         return out.to(orig_dtype)
 
     def apply_recalib(self, logits: torch.Tensor) -> torch.Tensor:
-        """Apply optional zero-init temperature scale + unigram logit bias."""
-        if self.fast_recalib_log_scale is None or self.fast_recalib_bias is None:
+        """Apply optional zero-init slow + fast temperature scale and unigram logit bias."""
+        if (
+            self.fast_recalib_log_scale is None
+            or self.fast_recalib_bias is None
+            or self.slow_recalib_log_scale is None
+            or self.slow_recalib_bias is None
+        ):
             return logits
-        scale = torch.exp(self.fast_recalib_log_scale.clamp(-self.max_log_scale, self.max_log_scale))
-        return logits * scale.to(logits.dtype) + self.fast_recalib_bias.to(logits.dtype)
+        tot_log_scale = (self.slow_recalib_log_scale + self.fast_recalib_log_scale).clamp(
+            -self.max_log_scale, self.max_log_scale
+        )
+        scale = torch.exp(tot_log_scale)
+        tot_bias = self.slow_recalib_bias + self.fast_recalib_bias
+        return logits * scale.to(logits.dtype) + tot_bias.to(logits.dtype)
 
     @staticmethod
     def compute_base_margin(base_logits: torch.Tensor) -> torch.Tensor:
@@ -233,35 +264,45 @@ class SurpriseGatedLadderAdapter(nn.Module):
         w_base: float = 0.95,
         w_adapt: float = 0.05,
         min_base_prob: float = 0.0,
+        activation_deadzone: float = 0.0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Exact Fixed-Share probability mixture `w_base * p_base + w_adapt * p_adapt`.
 
         Matches `Runl.MarginShield` & `Runl.EvidenceGate` (probability mixing, not logit
         interpolation). Defaults to a conservative `0.95 / 0.05` prior so unproven adapters
         cannot corrupt free-running generation before external evidence is observed.
-        Optional `min_base_prob > 0` masks unsupported tokens in log-space before softmax
-        (exact probability simplex preservation without underflow).
+        - Optional `min_base_prob > 0`: masks unsupported tokens in log-space before softmax
+          (exact probability simplex preservation without underflow).
+        - Optional `activation_deadzone > 0` (for free-running greedy decoding): when
+          `w_adapt < activation_deadzone` (i.e. Fixed-Share has routed back to `frozen_base`),
+          emits bit-exact `p_base` so off-domain near-tie tokens never flip greedy argmax.
         """
-        if any(isinstance(x, bool) for x in (w_base, w_adapt, min_base_prob)):
-            raise TypeError("w_base, w_adapt, and min_base_prob must not be booleans")
+        if any(isinstance(x, bool) for x in (w_base, w_adapt, min_base_prob, activation_deadzone)):
+            raise TypeError("w_base, w_adapt, min_base_prob, and activation_deadzone must not be booleans")
         if not (0.0 <= w_base <= 1.0 and 0.0 <= w_adapt <= 1.0) or not math.isclose(
             w_base + w_adapt, 1.0, rel_tol=1e-6, abs_tol=1e-6
         ):
             raise ValueError("w_base and w_adapt must be >= 0 and sum to 1")
         if not math.isfinite(min_base_prob) or not (0.0 <= min_base_prob < 1.0):
             raise ValueError("min_base_prob must be finite and lie in [0, 1)")
+        if not math.isfinite(activation_deadzone) or not (0.0 <= activation_deadzone <= 1.0):
+            raise ValueError("activation_deadzone must be finite and lie in [0, 1]")
         if base_logits.shape != adapted_logits.shape:
             raise ValueError(
                 f"Shape mismatch: base_logits {tuple(base_logits.shape)} != adapted_logits {tuple(adapted_logits.shape)}"
             )
+
+        bl_f = base_logits.float()
+        p_base = F.softmax(bl_f, dim=-1)
+        if w_adapt < activation_deadzone:
+            all_shielded = torch.ones(base_logits.shape[:-1], dtype=torch.bool, device=base_logits.device)
+            return p_base, all_shielded
 
         margin = self.compute_base_margin(base_logits)
         valid_base = self._base_rows_valid(base_logits, margin)
         finite_adapted = torch.isfinite(adapted_logits).all(dim=-1)
         shielded_mask = (margin > self.tau_conf) | (~valid_base) | (~finite_adapted)
 
-        bl_f = base_logits.float()
-        p_base = F.softmax(bl_f, dim=-1)
         safe_adapt = torch.where(finite_adapted.unsqueeze(-1), adapted_logits.float(), bl_f)
         if min_base_prob > 0.0:
             support = (p_base >= min_base_prob) | (p_base == p_base.max(dim=-1, keepdim=True).values)
@@ -391,21 +432,31 @@ class SurpriseGatedLadderAdapter(nn.Module):
         base_margins: torch.Tensor,
         h_mid: torch.Tensor | None = None,
         is_external_mask: torch.Tensor | None = None,
-        epochs: int = 3,
+        epochs: int = 2,
         batch_size: int = 256,
         lr: float = 2e-4,
+        lr_recalib: float = 2e-3,
         weight_decay: float = 1e-2,
+        kl_beta: float = 0.5,
+        canary_data: tuple[torch.Tensor, torch.Tensor | None, torch.Tensor, torch.Tensor] | None = None,
         seed: int = 0,
         ignore_index: int = -100,
     ) -> list[float]:
-        """Consolidate collected external domain tokens into `slow_*` via shuffled mini-batches.
+        """KL-anchored shuffled consolidation into `slow_*` (+ optional canary early stopping).
 
-        Separates persistent Slow Skills (for `DynamicSkillPool` + `TransactionalLearner`)
-        from Fast sequential online adaptation, avoiding last-document overfitting.
-        Freezes `fast_*` and `lm_head` parameters cleanly during consolidation.
+        Minimizes `CE(z_adapt, y) + kl_beta * KL(p_base || p_adapt)` over unshielded
+        external tokens (`base_margins <= tau_conf`), keeping `p_adapt` inside a calibrated
+        trust region around `p_base` so persistent Slow Skills generalize to unseen files
+        instead of memorizing training files.
+
+        If `canary_data = (h_last_can, h_mid_can, targets_can, base_nll_can)` is supplied,
+        evaluates shielded NLL after every epoch and restores the lowest-canary `slow_*`
+        snapshot (including step-0 identity if all epochs degrade the canary).
         """
         if epochs < 1 or batch_size < 1:
             raise ValueError("epochs and batch_size must be >= 1")
+        if isinstance(kl_beta, bool) or not math.isfinite(kl_beta) or kl_beta < 0.0:
+            raise ValueError("kl_beta must be finite and >= 0")
         if h_last.shape[-1] != self.d_model:
             raise ValueError(f"Expected h_last[..., {self.d_model}], got {tuple(h_last.shape)}")
         hl_all = h_last.detach().reshape(-1, self.d_model)
@@ -431,7 +482,14 @@ class SurpriseGatedLadderAdapter(nn.Module):
 
         dev = self.slow_A.weight.device
         head_dtype = _lm_head_dtype(lm_head, hl_all.dtype)
-        opt = torch.optim.AdamW(self.slow_parameters(), lr=lr, weight_decay=weight_decay)
+        param_groups: list[dict] = [
+            {"params": list(self.slow_A.parameters()) + list(self.slow_B.parameters()), "lr": lr, "weight_decay": weight_decay}
+        ]
+        if self.slow_recalib_log_scale is not None and self.slow_recalib_bias is not None:
+            param_groups.append(
+                {"params": [self.slow_recalib_log_scale, self.slow_recalib_bias], "lr": lr_recalib, "weight_decay": 0.0}
+            )
+        opt = torch.optim.AdamW(param_groups)
         gen = torch.Generator(device="cpu").manual_seed(seed)
         epoch_losses: list[float] = []
 
@@ -442,6 +500,32 @@ class SurpriseGatedLadderAdapter(nn.Module):
             saved_req_grad.append((p, p.requires_grad))
             p.requires_grad_(False)
         self.reset_fast()
+
+        def _eval_canary_nll() -> float:
+            assert canary_data is not None
+            c_hl, c_hm, c_y, _ = canary_data
+            c_hl = c_hl.detach().reshape(-1, self.d_model)
+            c_hm = c_hm.detach().reshape(-1, self.d_model) if c_hm is not None else None
+            c_y = c_y.detach().reshape(-1)
+            tot_nll, tot_cnt = 0.0, 0
+            with torch.no_grad():
+                for ca in range(0, c_hl.shape[0], batch_size):
+                    cb = min(ca + batch_size, c_hl.shape[0])
+                    hl_c = c_hl[ca:cb].to(dev)
+                    hm_c = c_hm[ca:cb].to(dev) if c_hm is not None else None
+                    y_c = c_y[ca:cb].to(dev)
+                    bl_c = lm_head(hl_c.to(head_dtype)).float()
+                    al_c = self.apply_recalib(lm_head(self.refine_hidden(hl_c, hm_c).to(head_dtype)).float())
+                    out_c, _ = self.shielded_logits(bl_c, al_c)
+                    keep_c = y_c != ignore_index
+                    if keep_c.any().item():
+                        tot_nll += float(F.cross_entropy(out_c[keep_c], y_c[keep_c], reduction="sum").item())
+                        tot_cnt += int(keep_c.sum().item())
+            return tot_nll / max(1, tot_cnt)
+
+        best_snap = self.slow_state_snapshot() if canary_data is not None else None
+        best_can_nll = _eval_canary_nll() if canary_data is not None else math.inf
+
         try:
             for _ in range(epochs):
                 perm = valid_cpu[torch.randperm(valid_cpu.numel(), generator=gen)]
@@ -452,14 +536,29 @@ class SurpriseGatedLadderAdapter(nn.Module):
                     hm_b = hm_all[idx_cpu.to(hm_all.device)].to(dev) if hm_all is not None else None
                     y_b = y_all[idx_cpu.to(y_all.device)].to(dev)
                     h_ref = self.refine_hidden(hl_b, hm_b)
-                    logits = lm_head(h_ref.to(head_dtype)).float()
+                    logits = self.apply_recalib(lm_head(h_ref.to(head_dtype)).float())
                     loss = F.cross_entropy(logits, y_b)
+                    if kl_beta > 0.0:
+                        with torch.no_grad():
+                            base_logits_b = lm_head(hl_b.to(head_dtype)).float()
+                            p_base_b = F.softmax(base_logits_b, dim=-1)
+                        log_p_adapt = F.log_softmax(logits, dim=-1)
+                        # Exact KL(p_base || p_adapt) = sum p_base * (log p_base - log p_adapt)
+                        kl = F.kl_div(log_p_adapt, p_base_b, reduction="batchmean")
+                        loss = loss + kl_beta * kl
                     opt.zero_grad(set_to_none=True)
                     loss.backward()
                     opt.step()
                     tot_loss += float(loss.item())
                     steps += 1
                 epoch_losses.append(tot_loss / max(1, steps))
+                if canary_data is not None:
+                    cur_can = _eval_canary_nll()
+                    if cur_can < best_can_nll:
+                        best_can_nll = cur_can
+                        best_snap = self.slow_state_snapshot()
+            if best_snap is not None:
+                self.load_slow_state_snapshot(best_snap)
         finally:
             for p, prev in saved_req_grad:
                 p.requires_grad_(prev)
