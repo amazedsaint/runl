@@ -153,6 +153,20 @@ Read the full plain-English theorem guide in **[docs/THEOREMS.md](docs/THEOREMS.
 
 ---
 
+## Empirical Highlights & Key Learnings
+
+Early benchmarks on frozen **`Qwen2.5-1.5B-Instruct`** and **`Qwen2.5-7B-Instruct`** across **5 post-cutoff 2025/2026 repositories** (`1M` code tokens at `W = 4,096`) plus `wikitext-103` show:
+
+- **4.5×–5.3× faster and 49–62% less VRAM than backbone Online-LoRA** (zero backbone backprop, zero KV-cache invalidation), while matching or beating Online-LoRA perplexity.
+- **Gains survive 4.7× scale-up (`1.5B → 7B`):** `Qwen2.5-7B` retains **90–103%** of `1.5B`’s relative PPL improvements (`-1.20%` to `-2.09%`, growing monotonically into the late third up to `-2.47%`), beating matched-window BM25 RAG on every repository.
+- **Selective margin shielding works:** Skipping **35–54%** of confident tokens retains **82–99.5%** of the full online gain (beating matched random skipping by **+54 percentage points** on code).
+- **Hard target-surprise gating is biased (key negative result):** Filtering updates by `base_loss(h, y) > τ` induces Bayes label-selection bias (`+3.4%` to `+32.1%` raw collapse). Selective online updates must gate strictly on **input-only frozen-base margin** (`margin_base(h) ≤ τ`).
+- **Safety envelope holds under real failures:** Shield + Fixed-Share held a `10^22+` adversarial sign-flip adapter to **`+0.03%`**; `TransactionalCommit` rejected overfit and `+1,064%` poisoned skills while zero-label Multi-Expert Fixed-Share auto-routed `84–88%` to a committed code skill (`-3.74%` to `-7.58%`) and `83–95%` back to `frozen_base` on prose/QA.
+
+See full tables, honest caveats, and pending runs in **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**, and the six system/model architectures enabled by these primitives in **[docs/ARCHITECTURES.md](docs/ARCHITECTURES.md)**.
+
+---
+
 ## Honest Scope & Limitations
 
 Formal verification is only useful when its trust boundary is stated plainly. **What Lean proves** are exact algebraic and state-machine invariants of the `runl` kernel given oracle inputs (tags, likelihoods, logits/margins, and verifier/canary verdicts). **What Lean cannot prove statically:**
@@ -162,6 +176,7 @@ Formal verification is only useful when its trust boundary is stated plainly. **
 3. **Linear / frozen-feature scope for continual learning:** Exact zero-forgetting proofs cover frozen-backbone linear readouts over $\mathrm{span}(Q)$ (prior training inputs and their linear span), not arbitrary held-out test points outside $\mathrm{span}(Q)$ or deep nonlinear representation drift.
 4. **Floating-point numerics & rational growth:** Lean reasons over exact rationals (`Rat`), while GPU inference runs in FP32/BF16. Exact rational Fixed-Share denominators grow across long streams; production deployments should periodically re-quantize or audit checkpoint windows.
 5. **Canary overfitting & cache-only retraction:** Repeatedly checking commits against one fixed finite canary set can overfit the canary (reusable holdout). Likewise, purging a segment from a bounded cache cannot resurrect entries that segment previously evicted (proved explicitly by `bounded_purge_not_counterfactual_unlearning`); use checkpoint replay when exact counterfactual unlearning is required.
+6. **Exogenous gating & frozen gate during generation:** Online gradient selection must stay exogenous to the target label (gate on **input-only** frozen-base margin `margin_base(h) ≤ τ`, never hard-thresholding target loss `L_base(h, y) > τ`, which introduces label-selection bias). In addition, during free-running generation there are no revealed ground-truth labels to update Fixed-Share weights; initialize unproven adapters at conservative weights (e.g., `w ≤ 0.05`) or enforce a base-support trust region during decoding until external evidence is observed.
 
 ---
 
@@ -175,7 +190,9 @@ runl/
 ├── pyproject.toml
 ├── docs/
 │   ├── THEOREMS.md              # Plain-English guide to every Lean 4 theorem
-│   └── SDK_GUIDE.md             # Python & PyTorch developer guide
+│   ├── SDK_GUIDE.md             # Python & PyTorch developer guide
+│   ├── BENCHMARKS.md            # Empirical results, negative findings & open runs
+│   └── ARCHITECTURES.md         # Novel serving & continual-learning architectures enabled
 ├── lean/
 │   ├── lakefile.toml            # Zero-Mathlib Lean 4.36.0 project (`Runl`, `runl-verify`)
 │   ├── lean-toolchain
@@ -192,7 +209,7 @@ runl/
 │       ├── ContinualLearning.lean    # Continual Novikoff, multi-task chain, full-rank wall
 │       ├── DynamicSkillPool.lean     # Growing-pool Fixed-Share skill spawning
 │       ├── AntiVacuity.lean     # Concrete satisfiability witnesses & negative mutations
-│       └── Audit.lean           # `#print axioms` CI audit across all 39 theorems
+│       └── Audit.lean           # `#print axioms` CI audit across all 43 theorems
 ├── python/runl/
 │   ├── __init__.py
 │   ├── types.py                 # Exact `Fraction` codecs & core dataclasses
@@ -213,5 +230,7 @@ runl/
 
 - **[docs/THEOREMS.md](docs/THEOREMS.md)** — Detailed walkthrough of all Lean 4 proofs and anti-vacuity checks
 - **[docs/SDK_GUIDE.md](docs/SDK_GUIDE.md)** — Practical API guide for Python and PyTorch users
+- **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** — Verified empirical results, negative findings, and open benchmarks
+- **[docs/ARCHITECTURES.md](docs/ARCHITECTURES.md)** — Novel model and serving architectures enabled by `runl`
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — Proof hygiene rules, testing workflow, and PR checklist
 - **[LICENSE](LICENSE)** — MIT License

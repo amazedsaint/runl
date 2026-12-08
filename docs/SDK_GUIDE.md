@@ -203,3 +203,22 @@ loss, n_admitted = adapter.surprise_gated_loss(base_logits, adapted_logits, targ
 # At decode time, high-margin tokens bypass the adapter directly
 out_logits, shielded_mask = adapter.shielded_logits(base_logits, adapted_logits)
 ```
+
+---
+
+## 6. Practical Production Guidelines (Lessons from Empirical Runs)
+
+When wiring `runl` into a live PyTorch LLM (see [docs/BENCHMARKS.md](BENCHMARKS.md) for supporting data), follow these four rules:
+
+1. **Gate online training on input-only frozen margin (`margin_base(h) ≤ τ`), not hard target loss (`L_base > τ`):**
+   - Hard-thresholding gradients by `base_loss(h, y) > τ` conditions on the target label `y` with zero selection propensity on low-loss tokens, causing severe Bayes label-selection bias (`+3%` to `+32%` raw adapter collapse).
+   - Computing `margin_base(h)` strictly from the **frozen base** logits is independent of `y` given `h` (`P(y | h, margin ≤ τ) = P(y | h)`), aligns training 1-to-1 with `LogitMarginShield`, and enables **physical early-exit** (skipping both adapter forward/backward and the second `lm_head` projection on shielded tokens).
+   - Because raw logit margin scales vary across model families, calibrate `τ` from a causal prefix quantile (e.g., 60th percentile → ~40% shielded) rather than hardcoding one constant across models.
+2. **Verify bit-exact readout parity (`max_diff == 0.0`) before attaching a sidecar:**
+   - In HuggingFace causal LMs (e.g., Qwen2, Llama), `model.model(x, output_hidden_states=True).hidden_states[-1]` is **already post-`norm`**. Never apply `model.model.norm` a second time before `lm_head`. Always assert `torch.max(torch.abs(model(x).logits - model.lm_head(hidden_states[-1]))) == 0.0` at startup.
+3. **Separate Fast online adaptation from Slow persistent skills:**
+   - Use a **Fast** online adapter (under Fixed-Share + MarginShield) to track local document drift, and never freeze its raw last step directly as a reusable domain skill (it overfits the last file).
+   - Consolidate persistent skills for `DynamicSkillPool` via **shuffled mini-batches + weight decay** over collected external evidence, gated through `TransactionalLearner` on a disjoint canary set.
+4. **Use probability mixing (`Σ wᵢ pᵢ`) and conservative initial weights during free-running generation:**
+   - The Lean Fixed-Share regret bound holds for **probability mixtures** `Σ wᵢ softmax(zᵢ)`, not logit interpolation.
+   - Because generated tokens have no revealed ground-truth labels, Fixed-Share weights pause mid-rollout. Never start an unproven adapter at `w = 0.5` during free-running generation; initialize new adapters at conservative prior weight (e.g., `w ≤ 0.05`) or require a passing `TransactionalCommit` canary check before granting higher decode weight.
