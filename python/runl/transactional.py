@@ -11,9 +11,10 @@ Mirrors `Runl.TransactionalCommit`:
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Sequence
 
 from .types import CommitReceipt, frac_to_pair, to_exact_fraction
 
@@ -153,6 +154,53 @@ class TransactionalLearner:
     def rollback(self) -> None:
         """Drop pending proposal with zero active mutation and zero budget spent."""
         self._pending = None
+
+    @staticmethod
+    def canary_passes_ladder(
+        per_example_diffs: Sequence[float | int | Fraction],
+        z_threshold: float = 2.5,
+        min_improvement: float = 0.0,
+    ) -> bool:
+        """Ladder-style statistical gate preventing adaptive canary overfitting.
+
+        Given paired per-example loss deltas `diff_i = loss_cand_i - loss_cur_i`
+        (negative means candidate is better), accepts only if the mean improvement
+        exceeds BOTH `min_improvement` and `z_threshold * SE(diff)`.
+        Fails closed on zero/near-zero variance unless `min_improvement > 0`
+        (preventing constant-noise `[-1e-16, -1e-16]` bypasses).
+        """
+        if isinstance(z_threshold, bool) or isinstance(min_improvement, bool):
+            raise TypeError("z_threshold and min_improvement must not be booleans")
+        if z_threshold < 0.0 or not math.isfinite(z_threshold):
+            raise ValueError("z_threshold must be finite and >= 0")
+        if min_improvement < 0.0 or not math.isfinite(min_improvement):
+            raise ValueError("min_improvement must be finite and >= 0")
+        vals: list[float] = []
+        for x in per_example_diffs:
+            if isinstance(x, bool):
+                raise TypeError("per_example_diffs elements must not be booleans")
+            try:
+                fx = float(x)
+            except OverflowError:
+                return False
+            if not math.isfinite(fx):
+                return False
+            vals.append(fx)
+        n = len(vals)
+        if n < 2:
+            return False
+        # Overflow-safe scaling for mean and standard error
+        max_abs = max(abs(v) for v in vals)
+        if max_abs == 0.0:
+            return False
+        scaled = [v / max_abs for v in vals]
+        mean_s = sum(scaled) / n
+        var_s = sum((v - mean_s) ** 2 for v in scaled) / (n - 1)
+        mean_d = mean_s * max_abs
+        se = math.sqrt(var_s / n) * max_abs
+        if se <= 1e-15 * max(1.0, max_abs):
+            return min_improvement > 0.0 and mean_d < -min_improvement
+        return mean_d < -max(min_improvement, z_threshold * se)
 
     def commit(self, verifier_ok: bool, canary_ok: bool) -> CommitReceipt | None:
         if not isinstance(verifier_ok, bool) or not isinstance(canary_ok, bool):

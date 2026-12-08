@@ -64,6 +64,64 @@ class FixedShareEvidenceGate:
         self.n_unshielded: int = 0
         self.trace: list[StreamEvent] = []
 
+    @classmethod
+    def conservative_base_prior(
+        cls,
+        num_experts: int,
+        base_weight: Fraction | int | float = Fraction(95, 100),
+        alpha: Fraction | int | float = Fraction(1, 1000),
+        base_expert: int = 0,
+    ) -> "FixedShareEvidenceGate":
+        """Construct a gate that starts with high weight on the frozen base expert.
+
+        Prevents unproven adapters from corrupting free-running generation before
+        external evidence is observed, while tightening the initial base-floor
+        regret term from `ln(E)` down to `ln(1 / base_weight)`.
+        """
+        if not _is_strict_int(num_experts) or num_experts < 1:
+            raise ValueError("num_experts must be a strict int >= 1")
+        if not _is_strict_int(base_expert) or not (0 <= base_expert < num_experts):
+            raise ValueError("base_expert out of range")
+        bw = to_exact_fraction(base_weight)
+        if not (Fraction(0) < bw <= Fraction(1)):
+            raise ValueError("base_weight must lie in (0, 1]")
+        if num_experts == 1:
+            if bw != Fraction(1):
+                raise ValueError("base_weight must equal 1 when num_experts == 1")
+            w0 = [Fraction(1)]
+        else:
+            rem = (Fraction(1) - bw) / Fraction(num_experts - 1)
+            w0 = [bw if i == base_expert else rem for i in range(num_experts)]
+        return cls(num_experts=num_experts, alpha=alpha, base_expert=base_expert, w0=w0)
+
+    def requantize_checkpoint(self, max_denominator: int = 1_000_000) -> "FixedShareEvidenceGate":
+        """Start a fresh verifiable audit window from bounded-denominator simplex weights.
+
+        Quantizes all non-base experts onto the `1 / max_denominator` grid via exact
+        integer floor and assigns the remainder to `base_expert`. This guarantees:
+        - exact probability simplex (`sum(w0) == 1`, `w0[i] >= 0`),
+        - EVERY weight (including `base_expert`) has denominator `<= max_denominator`,
+        - `w0[base_expert] >= self.weights[base_expert]` (never wipes out base weight!).
+        """
+        if not _is_strict_int(max_denominator) or max_denominator < self.num_experts:
+            raise ValueError("max_denominator must be an int >= num_experts")
+        scaled = [0] * self.num_experts
+        non_base_total = 0
+        for i, w in enumerate(self.weights):
+            if i == self.base_expert:
+                continue
+            s_i = int(w * max_denominator)  # exact floor since w >= 0
+            scaled[i] = s_i
+            non_base_total += s_i
+        scaled[self.base_expert] = max_denominator - non_base_total
+        q = [Fraction(s, max_denominator) for s in scaled]
+        return FixedShareEvidenceGate(
+            num_experts=self.num_experts,
+            alpha=self.alpha,
+            base_expert=self.base_expert,
+            w0=q,
+        )
+
     def step(
         self,
         likelihoods: Sequence[Fraction | int | float],

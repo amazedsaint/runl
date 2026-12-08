@@ -486,3 +486,168 @@ def test_torch_surprise_gated_ladder_adapter_hardened() -> None:
     # 4. Snapshot loader rejects non-fast_* keys
     with pytest.raises(ValueError):
         adapter.load_fast_state_snapshot({"slow_B.weight": torch.zeros_like(adapter.slow_B.weight)})
+
+
+def test_v2_conservative_prior_requantize_and_lean_linear_scaling() -> None:
+    """Verify conservative_base_prior, requantize_checkpoint, and O(E*T) runl-verify speed."""
+    gate = FixedShareEvidenceGate.conservative_base_prior(
+        num_experts=3, base_weight=Fraction(95, 100), alpha=Fraction(1, 1000)
+    )
+    assert gate.w0 == (Fraction(95, 100), Fraction(1, 40), Fraction(1, 40))
+    assert gate.log_loss_regret_upper_bound_nats() == 0.0
+
+    # Run 30 unshielded steps (previously timed out >30s under exponential closure blowup!)
+    for i in range(30):
+        p0 = Fraction(300 + (i % 7) * 50, 1000)
+        p1 = Fraction(500 + (i % 5) * 40, 1000)
+        p2 = Fraction(200 + (i % 3) * 30, 1000)
+        gate.step([p0, p1, p2], provenance=Provenance.EXTERNAL, shielded=(i % 3 == 0))
+
+    verdict = verify_with_lean(gate.to_lean_verify_payload(), raise_on_fail=True)
+    assert verdict["ok"] is True and verdict["bound_holds"] is True and verdict["simplex_ok"] is True
+
+    # Re-quantized checkpoint stays on exact probability simplex with bounded denominators for ALL experts
+    next_win = gate.requantize_checkpoint(max_denominator=10_000)
+    assert sum(next_win.w0, Fraction(0)) == Fraction(1)
+    assert all(w >= 0 for w in next_win.w0)
+    assert all(w.denominator <= 10_000 for w in next_win.w0)
+    assert next_win.w0[next_win.base_expert] >= gate.weights[gate.base_expert]
+    next_win.step([Fraction(1, 2), Fraction(1, 3), Fraction(1, 4)], provenance=Provenance.EXTERNAL)
+    v2 = verify_with_lean(next_win.to_lean_verify_payload(), raise_on_fail=True)
+    assert v2["ok"] is True
+
+    # Base weight never wiped to 0 even with tiny max_denominator
+    edge_gate = FixedShareEvidenceGate(
+        num_experts=3, alpha=Fraction(1, 100), base_expert=0,
+        w0=[Fraction(1, 100), Fraction(49, 100), Fraction(50, 100)],
+    )
+    edge_q = edge_gate.requantize_checkpoint(max_denominator=10)
+    assert edge_q.w0[0] >= edge_gate.weights[0] and edge_q.w0[0] > 0
+    assert all(w.denominator <= 10 for w in edge_q.w0)
+    with pytest.raises(ValueError):
+        FixedShareEvidenceGate.conservative_base_prior(num_experts=1, base_weight=Fraction(1, 2))
+
+
+def test_v2_ladder_canary_gate() -> None:
+    """Ladder statistical gate rejects noisy zero-mean perturbations, zero-var exploits, and accepts true gains."""
+    noisy = [0.05, -0.06, 0.04, -0.05, 0.03, -0.04, 0.02, -0.03]
+    assert TransactionalLearner.canary_passes_ladder(noisy, z_threshold=2.5) is False
+    # Zero-variance tiny-noise exploit must fail closed when min_improvement == 0
+    assert TransactionalLearner.canary_passes_ladder([-1e-16, -1e-16, -1e-16], z_threshold=1000.0) is False
+    assert TransactionalLearner.canary_passes_ladder([-0.05, -0.05], z_threshold=2.5, min_improvement=0.01) is True
+    # Overflow-safe on huge finite values and rejects bools
+    assert TransactionalLearner.canary_passes_ladder([1e200, -1e200]) is False
+    with pytest.raises(TypeError):
+        TransactionalLearner.canary_passes_ladder([True, False])  # type: ignore[list-item]
+    # Consistent genuine improvement -> accepted
+    good = [-0.08, -0.10, -0.09, -0.11, -0.07, -0.09, -0.10, -0.08]
+    assert TransactionalLearner.canary_passes_ladder(good, z_threshold=2.5) is True
+    assert TransactionalLearner.canary_passes_ladder([-1.0]) is False
+    assert TransactionalLearner.canary_passes_ladder([-1.0, float("nan")]) is False
+
+
+def test_v2_torch_margin_gated_early_exit_recalib_and_mixture() -> None:
+    torch = pytest.importorskip("torch")
+    nn = torch.nn
+    from runl.torch_adapter import MarginGatedLadderAdapter, verify_readout_parity
+
+    torch.manual_seed(0)
+    d, V = 32, 64
+    adapter = MarginGatedLadderAdapter(
+        d_model=d, r_slow=8, r_fast=4, tau_conf=2.0, vocab_size=V, use_recalib_head=True
+    )
+    head = nn.Linear(d, V, bias=False)
+    for p in head.parameters():
+        p.requires_grad_(False)
+
+    # 1. Exact step-0 identity including recalib head + mixed-precision BF16 hidden states!
+    h_last = torch.randn(16, d)
+    h_mid = torch.randn(16, d)
+    h_last_bf16 = h_last.to(torch.bfloat16)
+    h_mid_bf16 = h_mid.to(torch.bfloat16)
+    ref_bf16 = adapter.refine_hidden(h_last_bf16, h_mid_bf16)
+    assert ref_bf16.dtype == torch.bfloat16 and torch.equal(ref_bf16, h_last_bf16)
+
+    base_logits = head(h_last).detach()
+    assert torch.equal(adapter.apply_recalib(base_logits), base_logits)
+
+    # 2. Causal quantile tau calibration (kthvalue-based, MPS & >2^24 safe)
+    margins = adapter.compute_base_margin(base_logits)
+    tau = adapter.calibrate_tau_conf(margins, target_skip_rate=0.40)
+    assert tau >= 0.0
+    skip_frac = float((margins > tau).float().mean().item())
+    assert 0.25 <= skip_frac <= 0.55
+
+    # 3. Unbiased input-only margin-gated early-exit loss + ignore_index=-100 + NaN non-top-2 base safety
+    targets = torch.randint(0, V, (16,))
+    targets[5] = -100  # ignore_index must not produce NaN or count in n_admit
+    ext = torch.ones(16, dtype=torch.bool)
+    ext[:4] = False
+    loss, n_admit, sh_mask, out_logits = adapter.forward_and_loss_early_exit(
+        head, h_last, targets, ext, h_mid=h_mid, base_logits=base_logits
+    )
+    assert n_admit == int((ext & (~sh_mask) & (targets != -100)).sum().item())
+    assert torch.isfinite(loss)
+    if sh_mask.any():
+        assert torch.equal(out_logits[sh_mask], base_logits[sh_mask].float())
+    loss.backward()
+    assert any(p.grad is not None for p in adapter.fast_parameters())
+    assert head.weight.grad is None
+
+    # 4. Shielded probability mixture: log-space simplex preservation even with extreme gap > 80
+    corrupt_logits = torch.full_like(base_logits, -100.0)
+    corrupt_logits[:, 0] = 100.0  # gap = 200 -> would underflow naive exp normalization!
+    p_mix, sh_mix = adapter.shielded_probability_mixture(
+        base_logits, corrupt_logits, w_base=0.95, w_adapt=0.05, min_base_prob=0.01
+    )
+    assert torch.isfinite(p_mix).all()
+    assert torch.allclose(p_mix.sum(dim=-1), torch.ones(16), atol=1e-5)
+    assert torch.equal(p_mix[sh_mix].argmax(dim=-1), base_logits[sh_mix].argmax(dim=-1))
+
+    # Non-top-2 NaN in base_logits must be caught by shielded_logits
+    nan_base = base_logits.clone()
+    nan_base[0, -1] = float("nan")
+    _, sh_nan = adapter.shielded_logits(nan_base, base_logits)
+    assert bool(sh_nan[0].item()) is True
+
+    # NaN tau_conf rejected at __init__
+    with pytest.raises(ValueError):
+        MarginGatedLadderAdapter(d_model=d, tau_conf=float("nan"))
+
+    # 5. Shuffled Slow-Skill consolidation freezes fast_* and lm_head cleanly
+    for p in adapter.fast_parameters():
+        p.grad = None
+    fast_before = {k: v.clone() for k, v in adapter.fast_state_snapshot().items()}
+    losses = adapter.consolidate_slow_skill(
+        head, h_last, targets, margins, h_mid=h_mid, is_external_mask=ext, epochs=2, batch_size=8
+    )
+    assert len(losses) == 2 and all(math.isfinite(x) for x in losses)
+    assert all(p.grad is None for p in adapter.fast_parameters())
+    assert head.weight.grad is None
+    for k, v in adapter.fast_state_snapshot().items():
+        assert torch.equal(v, fast_before[k])
+
+    # 6. verify_readout_parity passes on matching LM and fails closed on NaN logits
+    class _DummyBody(nn.Module):
+        def forward(self, x, output_hidden_states=True):
+            h = torch.ones(x.shape[0], x.shape[1], d)
+            return type("Out", (), {"hidden_states": (h,)})()
+
+    class _DummyLM(nn.Module):
+        def __init__(self, emit_nan: bool = False):
+            super().__init__()
+            self.model = _DummyBody()
+            self.lm_head = head
+            self.emit_nan = emit_nan
+
+        def forward(self, x):
+            h = self.model(x).hidden_states[-1]
+            out = self.lm_head(h)
+            if self.emit_nan:
+                out = out.clone()
+                out[0, 0, 0] = float("nan")
+            return type("Out", (), {"logits": out})()
+
+    assert verify_readout_parity(_DummyLM(), torch.zeros((1, 4), dtype=torch.long)) == 0.0
+    with pytest.raises(ValueError):
+        verify_readout_parity(_DummyLM(emit_nan=True), torch.zeros((1, 4), dtype=torch.long))

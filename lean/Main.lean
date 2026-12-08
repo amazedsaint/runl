@@ -52,6 +52,61 @@ private def parseRatArray (j : Json) : Except String (Array Rat) := do
 private def vecOfArray {E : Nat} (a : Array Rat) (h : a.size = E) : Fin E → Rat :=
   fun i => a[i.val]'(by omega)
 
+/-- Strict array-backed Fixed-Share step so Lean's compiler can NEVER eta-expand
+across iterations (`O(E · T)` instead of `O((E+1)^T)`). -/
+private def fixedShareStepArr {E : Nat} (alpha : Rat) (wArr : { a : Array Rat // a.size = E })
+    (p : Fin E → Rat) : { a : Array Rat // a.size = E } :=
+  let w := vecOfArray wArr.1 wArr.2
+  let m := mixLikelihood w p
+  let arr := Array.ofFn (fun e : Fin E => (1 - alpha) * ((w e * p e) / m) + alpha / (E : Rat))
+  ⟨arr, Array.size_ofFn⟩
+
+private theorem fixedShareStepArr_eq {E : Nat} (alpha : Rat)
+    (wArr : { a : Array Rat // a.size = E }) (p : Fin E → Rat) :
+    vecOfArray (fixedShareStepArr alpha wArr p).1 (fixedShareStepArr alpha wArr p).2 =
+      fixedShareStep alpha (vecOfArray wArr.1 wArr.2) p := by
+  funext i
+  simp [fixedShareStepArr, vecOfArray, fixedShareStep, bayesPosterior, Array.getElem_ofFn]
+
+/-- Tail-recursive strict array-backed `shieldedCumLikelihood` (`O(E · T)` time, `O(1)` stack),
+proved extensionally identical to `Runl.MarginShield.shieldedCumLikelihood`. -/
+private def shieldedCumLikelihoodArrAux {E : Nat} (alpha : Rat) (eBase : Fin E) :
+    Rat → { a : Array Rat // a.size = E } → List (ShieldedStep E) → Rat
+  | acc, _, [] => acc
+  | acc, wArr, s :: rest =>
+    if s.shielded then
+      shieldedCumLikelihoodArrAux alpha eBase (acc * s.p eBase) wArr rest
+    else
+      let w := vecOfArray wArr.1 wArr.2
+      let wNext := fixedShareStepArr alpha wArr s.p
+      shieldedCumLikelihoodArrAux alpha eBase (acc * mixLikelihood w s.p) wNext rest
+
+private def shieldedCumLikelihoodArr {E : Nat} (alpha : Rat) (eBase : Fin E)
+    (wArr : { a : Array Rat // a.size = E }) (steps : List (ShieldedStep E)) : Rat :=
+  shieldedCumLikelihoodArrAux alpha eBase 1 wArr steps
+
+private theorem shieldedCumLikelihoodArrAux_eq {E : Nat} (alpha : Rat) (eBase : Fin E) :
+    ∀ (steps : List (ShieldedStep E)) (acc : Rat) (wArr : { a : Array Rat // a.size = E }),
+      shieldedCumLikelihoodArrAux alpha eBase acc wArr steps =
+        acc * shieldedCumLikelihood alpha eBase (vecOfArray wArr.1 wArr.2) steps
+  | [], acc, _ => by simp [shieldedCumLikelihoodArrAux, shieldedCumLikelihood]
+  | s :: rest, acc, wArr => by
+    simp only [shieldedCumLikelihoodArrAux, shieldedCumLikelihood]
+    cases hs : s.shielded
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [shieldedCumLikelihoodArrAux_eq alpha eBase rest (acc * mixLikelihood (vecOfArray wArr.1 wArr.2) s.p) (fixedShareStepArr alpha wArr s.p)]
+      rw [fixedShareStepArr_eq, Rat.mul_assoc]
+    · simp only [↓reduceIte]
+      rw [shieldedCumLikelihoodArrAux_eq alpha eBase rest (acc * s.p eBase) wArr]
+      rw [Rat.mul_assoc]
+
+private theorem shieldedCumLikelihoodArr_eq {E : Nat} (alpha : Rat) (eBase : Fin E)
+    (wArr : { a : Array Rat // a.size = E }) (steps : List (ShieldedStep E)) :
+    shieldedCumLikelihoodArr alpha eBase wArr steps =
+      shieldedCumLikelihood alpha eBase (vecOfArray wArr.1 wArr.2) steps := by
+  unfold shieldedCumLikelihoodArr
+  rw [shieldedCumLikelihoodArrAux_eq, Rat.one_mul]
+
 private def rejectJson (reason : String) : Json :=
   Json.mkObj [("ok", toJson false), ("reason", toJson reason)]
 
@@ -76,7 +131,7 @@ private def verifyFixedShare (j : Json) : Except String Json := do
       return rejectJson "precondition failed: w0 must lie on the exact probability simplex"
     let eventsJson ← (← j.getObjVal? "events").getArr?
     let mut externalSteps : Array (ShieldedStep E) := #[]
-    let mut w := w0
+    let mut wState : { a : Array Rat // a.size = E } := ⟨w0Arr, rfl⟩
     let mut nExternal : Nat := 0
     let mut nGenerated : Nat := 0
     for evJ in eventsJson do
@@ -91,7 +146,7 @@ private def verifyFixedShare (j : Json) : Except String Json := do
           nExternal := nExternal + 1
           externalSteps := externalSteps.push { shielded := shielded, p := p }
           if !shielded then
-            w := fixedShareStep alpha w p
+            wState := fixedShareStepArr alpha wState p
         else if prov == "generated" then
           nGenerated := nGenerated + 1
           pure ()
@@ -100,8 +155,9 @@ private def verifyFixedShare (j : Json) : Except String Json := do
       else
         return rejectJson s!"likelihood length {pArr.size} != E={E}"
     let stepsList := externalSteps.toList
-    -- Call the PROVED Lean kernel functions directly
-    let cumMix := shieldedCumLikelihood alpha eBase w0 stepsList
+    let w : Fin E → Rat := vecOfArray wState.1 wState.2
+    -- Call the proved-equivalent strict array-backed Lean kernel (`O(E·T)`)
+    let cumMix := shieldedCumLikelihoodArr alpha eBase ⟨w0Arr, rfl⟩ stepsList
     let cumBase := expertCumLikelihood eBase (stepsList.map (·.p))
     let nUnshielded := (unshieldedLikelihoods stepsList).length
     let floorBound : Rat :=
@@ -218,30 +274,103 @@ private def verifyDynamicPool (j : Json) : Except String Json := do
   let nSpawns := countSpawns tr
   let nObserves := countObserves tr
   -- Check retention bound for every initial skill `j < w0List.length`
-  let mut allInitialBoundsOk := true
+  let mut allBoundsOk := true
   for idx in List.range w0List.length do
     let w0j := getRatOrOne w0List idx
     let bound := w0j * ratPow (1 - beta) nSpawns * ratPow (1 - alpha) nObserves * skillCumLikelihood idx tr
     if !(decide (bound ≤ cumMix)) then
-      allInitialBoundsOk := false
+      allBoundsOk := false
+  -- Also check post-birth retention bound (`spawned_skill_post_birth_retention`) for every spawned skill
+  let mut prefixEvents : Array PoolEvent := #[]
+  let mut curPoolLen := w0List.length
+  let mut remaining := tr
+  while !remaining.isEmpty do
+    match remaining with
+    | [] => break
+    | ev :: rest =>
+      remaining := rest
+      match ev with
+      | .spawn =>
+        let newIdx := curPoolLen
+        let (_, mPre) := runDynamicPool alpha beta w0List prefixEvents.toList
+        let sPost := countSpawns rest
+        let tPost := countObserves rest
+        let postBound :=
+          mPre * beta * ratPow (1 - beta) sPost * ratPow (1 - alpha) tPost * skillCumLikelihood newIdx rest
+        if !(decide (postBound ≤ cumMix)) then
+          allBoundsOk := false
+        curPoolLen := curPoolLen + 1
+        prefixEvents := prefixEvents.push ev
+      | .observe _ =>
+        prefixEvents := prefixEvents.push ev
   pure <| Json.mkObj [
-    ("ok", toJson (simplexOk && allInitialBoundsOk)),
-    ("reason", toJson (if simplexOk && allInitialBoundsOk then "ok" else "retention or simplex check failed")),
+    ("ok", toJson (simplexOk && allBoundsOk)),
+    ("reason", toJson (if simplexOk && allBoundsOk then "ok" else "retention or simplex check failed")),
     ("simplex_ok", toJson simplexOk),
-    ("bounds_ok", toJson allInitialBoundsOk),
+    ("bounds_ok", toJson allBoundsOk),
     ("n_spawns", toJson nSpawns),
     ("n_observes", toJson nObserves),
     ("cum_mix", ratToJson cumMix),
     ("final_weights", Json.arr (wFinal.toArray.map ratToJson))
   ]
 
+private def dotArr (u v : Array Rat) : Rat :=
+  let n := min u.size v.size
+  Id.run do
+    let mut s : Rat := 0
+    for i in [:n] do
+      s := s + u[i]! * v[i]!
+    return s
+
+/-- Strict `Array Rat` Classical Gram–Schmidt projector matching `OrthogonalProjection.projOrth`:
+`v - ∑_{q ∈ basis} (⟨v, q⟩ / ⟨q, q⟩) * q`. -/
+private def projOrthArr (basis : Array (Array Rat)) (v : Array Rat) : Array Rat :=
+  Id.run do
+    let d := v.size
+    let mut r := v
+    for q in basis do
+      let nsq := dotArr q q
+      if nsq != 0 then
+        let coeff := dotArr v q / nsq
+        r := Array.ofFn (n := d) (fun i => r[i.val]! - coeff * q[i.val]!)
+    return r
+
+private def extendBasisArr (basis : Array (Array Rat)) (xs : Array (Array Rat)) : Array (Array Rat) :=
+  Id.run do
+    let mut b := basis
+    for x in xs do
+      let r := projOrthArr b x
+      if dotArr r r != 0 then
+        b := b.push r
+    return b
+
+private def runContinualEpochsArr (basis : Array (Array Rat)) (wInit : Array Rat)
+    (eta : Rat) (exs : Array (Array Rat × Rat)) (maxEpochs : Nat) :
+    Array Rat × Nat × Bool :=
+  Id.run do
+    let d := wInit.size
+    let mut dw : Array Rat := Array.replicate d (0 : Rat)
+    let mut totalMistakes : Nat := 0
+    for _ in [:maxEpochs] do
+      let mut epochMistakes : Nat := 0
+      for (x, y) in exs do
+        let score := dotArr wInit x + dotArr dw x
+        if !(decide (0 < y * score)) then
+          let g := projOrthArr basis x
+          dw := Array.ofFn (n := d) (fun i => dw[i.val]! + (eta * y) * g[i.val]!)
+          epochMistakes := epochMistakes + 1
+      totalMistakes := totalMistakes + epochMistakes
+      if epochMistakes == 0 then
+        return (dw, totalMistakes, true)
+    return (dw, totalMistakes, false)
+
 private def verifyContinualLearning (j : Json) : Except String Json := do
   let dim ← (← j.getObjVal? "dim").getNat?
   if dim = 0 then return rejectJson "precondition failed: dim must be ≥ 1"
   let tasksJson ← (← j.getObjVal? "tasks").getArr?
-  let mut w : Vec dim := vZero
-  let mut basis : List (Vec dim) := []
-  let mut protectedInputs : Array (Vec dim × Rat) := #[]
+  let mut w : Array Rat := Array.replicate dim (0 : Rat)
+  let mut basis : Array (Array Rat) := #[]
+  let mut protectedInputs : Array (Array Rat × Rat) := #[]
   let mut totalMistakes : Array Nat := #[]
   let mut convergedFlags : Array Bool := #[]
   let mut zeroForgettingOk := true
@@ -253,48 +382,47 @@ private def verifyContinualLearning (j : Json) : Except String Json := do
     if maxEpochs = 0 then
       return rejectJson "precondition failed: max_epochs must be ≥ 1"
     let exsJson ← (← tJ.getObjVal? "examples").getArr?
-    let mut exs : Array (LabeledExample dim) := #[]
+    let mut exs : Array (Array Rat × Rat) := #[]
     for exJ in exsJson do
       let xArr ← parseRatArray (← exJ.getObjVal? "x")
       let yInt ← (← exJ.getObjVal? "y").getInt?
-      if hx : xArr.size = dim then
-        if hy1 : yInt = 1 then
-          exs := exs.push { x := vecOfArray xArr hx, y := 1, hy := Rat.one_mul 1 }
-        else if hy2 : yInt = -1 then
-          exs := exs.push { x := vecOfArray xArr hx, y := -1, hy := by grind }
+      if xArr.size = dim then
+        if yInt = 1 then
+          exs := exs.push (xArr, (1 : Rat))
+        else if yInt = -1 then
+          exs := exs.push (xArr, (-1 : Rat))
         else
           return rejectJson s!"precondition failed: label y must be 1 or -1, got {yInt}"
       else
         return rejectJson s!"feature vector length {xArr.size} != dim={dim}"
-    let exList := exs.toList
-    -- Execute the PROVED `runContinualEpochs` and `extendBasis` directly
-    let (dw, mistakes, conv) := runContinualEpochs basis w eta exList maxEpochs vZero 0
-    w := vAdd w dw
+    let (dw, mistakes, conv) := runContinualEpochsArr basis w eta exs maxEpochs
+    -- Step-by-step orthogonality invariant check: `dw ∈ basis^⊥`
+    for q in basis do
+      if dotArr dw q != 0 then
+        zeroForgettingOk := false
+    w := Array.ofFn (n := dim) (fun i => w[i.val]! + dw[i.val]!)
     totalMistakes := totalMistakes.push mistakes
     convergedFlags := convergedFlags.push conv
-    -- Check exact zero forgetting on EVERY previously protected task input
     for (xOld, prevScore) in protectedInputs do
-      if dot w xOld != prevScore then
+      if dotArr w xOld != prevScore then
         zeroForgettingOk := false
-    -- Protect new task inputs via exact Gram–Schmidt and record post-task scores
-    basis := extendBasis basis (exList.map (fun e => e.x))
-    for ex in exList do
-      protectedInputs := protectedInputs.push (ex.x, dot w ex.x)
-  -- Verify final basis pairwise orthogonality and positive norms
-  let mut orthOk : Bool := decide (basis.length ≤ dim)
-  for i in List.range basis.length do
+    basis := extendBasisArr basis (exs.map Prod.fst)
+    for (x, _) in exs do
+      protectedInputs := protectedInputs.push (x, dotArr w x)
+  let mut orthOk : Bool := decide (basis.size ≤ dim)
+  for i in [:basis.size] do
     let qi := basis[i]!
-    if !(decide (0 < normSq qi)) then orthOk := false
-    for k in List.range basis.length do
+    if !(decide (0 < dotArr qi qi)) then orthOk := false
+    for k in [:basis.size] do
       if i != k then
-        if dot qi basis[k]! != 0 then orthOk := false
-  let wArr : Array Json := (List.finRange dim).toArray.map (fun i => ratToJson (w i))
+        if dotArr qi basis[k]! != 0 then orthOk := false
+  let wArr : Array Json := w.map ratToJson
   pure <| Json.mkObj [
     ("ok", toJson (zeroForgettingOk && orthOk)),
     ("reason", toJson (if zeroForgettingOk && orthOk then "ok" else "orthogonality or zero-forgetting check failed")),
     ("zero_forgetting_ok", toJson zeroForgettingOk),
     ("orth_basis_ok", toJson orthOk),
-    ("basis_rank", toJson basis.length),
+    ("basis_rank", toJson basis.size),
     ("mistakes_per_task", Json.arr (totalMistakes.map toJson)),
     ("converged_per_task", Json.arr (convergedFlags.map toJson)),
     ("final_w", Json.arr wArr)
