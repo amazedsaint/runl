@@ -216,9 +216,10 @@ When wiring `runl` into a live PyTorch LLM (see [docs/BENCHMARKS.md](BENCHMARKS.
    - Because raw logit margin scales vary across model families, calibrate `τ` from a causal prefix quantile (e.g., 60th percentile → ~40% shielded) rather than hardcoding one constant across models.
 2. **Verify bit-exact readout parity (`max_diff == 0.0`) before attaching a sidecar:**
    - In HuggingFace causal LMs (e.g., Qwen2, Llama), `model.model(x, output_hidden_states=True).hidden_states[-1]` is **already post-`norm`**. Never apply `model.model.norm` a second time before `lm_head`. Always assert `torch.max(torch.abs(model(x).logits - model.lm_head(hidden_states[-1]))) == 0.0` at startup.
-3. **Separate Fast online adaptation from Slow persistent skills:**
-   - Use a **Fast** online adapter (under Fixed-Share + MarginShield) to track local document drift, and never freeze its raw last step directly as a reusable domain skill (it overfits the last file).
-   - Consolidate persistent skills for `DynamicSkillPool` via **shuffled mini-batches + weight decay** over collected external evidence, gated through `TransactionalLearner` on a disjoint canary set.
-4. **Use probability mixing (`Σ wᵢ pᵢ`) and conservative initial weights during free-running generation:**
-   - The Lean Fixed-Share regret bound holds for **probability mixtures** `Σ wᵢ softmax(zᵢ)`, not logit interpolation.
-   - Because generated tokens have no revealed ground-truth labels, Fixed-Share weights pause mid-rollout. Never start an unproven adapter at `w = 0.5` during free-running generation; initialize new adapters at conservative prior weight (e.g., `w ≤ 0.05`) or require a passing `TransactionalCommit` canary check before granting higher decode weight.
+3. **Separate Fast online adaptation from KL-anchored Slow Skills:**
+   - Use a **Fast** online adapter (under Fixed-Share + MarginShield + `forward_and_loss_early_exit`) to track local document drift, and never freeze its raw last step directly as a reusable domain skill.
+   - Consolidate persistent skills for `DynamicSkillPool` via **`consolidate_slow_skill(..., kl_beta=1.0, canary_data=...)`** (KL-anchored to `p_base` with slow recalib head + canary early stopping), gated through **`TransactionalLearner.canary_passes_ladder(..., z_threshold=2.5)`** to prevent adaptive canary overfitting.
+4. **Use probability mixing (`Σ wᵢ pᵢ`), conservative priors, and `activation_deadzone` for decoding:**
+   - The Lean Fixed-Share regret bound holds for **probability mixtures** `Σ wᵢ softmax(zᵢ)`, not logit interpolation. Use `FixedShareEvidenceGate.conservative_base_prior()` (defaults to `0.95` frozen base) and `requantize_checkpoint()` across long streams for bounded-denominator `runl-verify` windows.
+   - During free-running greedy decoding, pass **`activation_deadzone=0.10`** to `shielded_probability_mixture()` so off-domain prompts where Fixed-Share routes back to `frozen_base` remain **100% bit-exact** instead of flipping near-tie tokens.
+   - **Never pass `min_base_prob > 0` during likelihood / NLL / canary scoring:** zeroing `p_adapt(y)` on rare tokens where `p_base(y) < min_base_prob` artificially adds `+ln(1/w_base)` nats to every rare token. Keep `min_base_prob=0.0` for all NLL/canary evaluations.

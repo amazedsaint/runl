@@ -155,15 +155,14 @@ Read the full plain-English theorem guide in **[docs/THEOREMS.md](docs/THEOREMS.
 
 ## Empirical Highlights & Key Learnings
 
-Early benchmarks on frozen **`Qwen2.5-1.5B-Instruct`** and **`Qwen2.5-7B-Instruct`** across **5 post-cutoff 2025/2026 repositories** (`1M` code tokens at `W = 4,096`) plus `wikitext-103` show:
+Benchmarks across **3.3M+ tokens** (`Qwen2.5-1.5B`, `Qwen2.5-7B`, and `Meta-Llama-3.1-8B` across **5 post-cutoff 2025/2026 repositories** at `W = 4,096`), **2,000 unseen greedy completions**, **500 Do-No-Harm controls**, and **4-bit NF4 quantized backbones** show:
 
-- **4.5×–5.3× faster and 49–62% less VRAM than backbone Online-LoRA** (zero backbone backprop, zero KV-cache invalidation), while matching or beating Online-LoRA perplexity.
-- **Gains survive 4.7× scale-up (`1.5B → 7B`):** `Qwen2.5-7B` retains **90–103%** of `1.5B`’s relative PPL improvements (`-1.20%` to `-2.09%`, growing monotonically into the late third up to `-2.47%`), beating matched-window BM25 RAG on every repository.
-- **Selective margin shielding works:** Skipping **35–54%** of confident tokens retains **82–99.5%** of the full online gain (beating matched random skipping by **+54 percentage points** on code).
-- **Hard target-surprise gating is biased (key negative result):** Filtering updates by `base_loss(h, y) > τ` induces Bayes label-selection bias (`+3.4%` to `+32.1%` raw collapse). Selective online updates must gate strictly on **input-only frozen-base margin** (`margin_base(h) ≤ τ`).
-- **Safety envelope holds under real failures:** Shield + Fixed-Share held a `10^22+` adversarial sign-flip adapter to **`+0.03%`**; `TransactionalCommit` rejected overfit and `+1,064%` poisoned skills while zero-label Multi-Expert Fixed-Share auto-routed `84–88%` to a committed code skill (`-3.74%` to `-7.58%`) and `83–95%` back to `frozen_base` on prose/QA.
+- **4-bit NF4 ROM + FP32 `runl` RAM beats frozen full-precision 7B BF16:** On `Qwen2.5-7B-Instruct` (`W = 4,096`), immutable 4-bit NF4 + FP32 `runl` beat frozen 7B BF16 on **2/2** post-cutoff repos (`2.094` vs. `2.114` on `MiroFish`; `4.750` vs. `4.770` on `graphify`) at **36.5% weight VRAM** (`5.3 GB` vs. `14.6 GB`), zero 4-bit backprop, and zero KV-cache invalidation.
+- **4.5×–6.7× faster and 48–62% less VRAM than backbone Online-LoRA** (scaling `4.47× → 5.33× → 6.66×` from `1.5B → 7B → 8B`), with **18/18** model×stream 95% CIs strictly below zero and `runl` (`+recalib` head) hitting **`-1.62%` to `-2.72%`** on `7B` while skipping **37–54%** of confident tokens.
+- **KL-anchored Slow Skills + 100% Do-No-Harm (`v3`):** `consolidate_slow_skill(kl_beta=1.0)` + `canary_passes_ladder(z=2.5)` passed **5/5** repos (`-0.74%` to `-3.58%` unseen test PPL, `5/5` unseen Top-1 accuracy gains, `5/5` 32-token Edit Similarity gains `+0.29 pp`, neutral First-Line EM `+0.05 pp`) with **`500/500` (`100.0%`) bit-exact** preservation on general prompts via `activation_deadzone=0.10`.
+- **Adversarially hardened safety envelope:** Shut down a sleeper-agent poisoned adapter (`w_adapt = 0.9986`) in **1 unshielded token** (`+6.7` vs. `+9,249` raw nats), held `10^22+` sign-flip explosions to **`+0.03%`**, matched float64 to compiled Lean `runl-verify` within **`2.22e-16`**, and blocked **`10/10`** malicious verifier payloads fail-closed.
 
-See full tables, honest caveats, and pending runs in **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**, and the six system/model architectures enabled by these primitives in **[docs/ARCHITECTURES.md](docs/ARCHITECTURES.md)**.
+See complete tables, negative findings (Bayes label-selection bias from hard target-surprise gating, `W = 16,384` limits), and full methodology in **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**, and the six architectures enabled by these primitives in **[docs/ARCHITECTURES.md](docs/ARCHITECTURES.md)**.
 
 ---
 
