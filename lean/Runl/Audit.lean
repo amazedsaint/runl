@@ -20,6 +20,14 @@ with ZERO `sorryAx`, ZERO `Lean.ofReduceBool` (`native_decide`), and ZERO custom
 #print axioms Runl.EvidenceGate.bma_dominates_every_expert
 #print axioms Runl.EvidenceGate.fixed_share_k_switch_bound
 #print axioms Runl.EvidenceGate.fixed_share_base_floor
+#print axioms Runl.EvidenceGate.requantizeWeights_base_ge
+#print axioms Runl.EvidenceGate.requantizeWeights_onSimplex
+#print axioms Runl.EvidenceGate.fixed_share_window_invariant
+#print axioms Runl.EvidenceGate.multiWindow_base_floor
+#print axioms Runl.EvidenceGate.safeLikelihoods_pos
+#print axioms Runl.EvidenceGate.bayesPosterior_const
+#print axioms Runl.EvidenceGate.cb_all_tripped_zero_regret
+#print axioms Runl.EvidenceGate.cb_base_floor
 
 #print axioms Runl.MarginShield.argmax_stable_under_margin
 #print axioms Runl.MarginShield.shielded_all_zero_regret

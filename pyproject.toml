@@ -4,12 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "runl"
-version = "0.1.0"
-description = "Formally verified Lean 4 kernel and Python/PyTorch SDK for safe runtime and continual learning on frozen models"
+version = "0.2.0"
+description = "Formally verified Safe Online Router, Canary Firewall, and Runtime Learning SDK for any LLM fleet (Lean 4.36.0 + Python/PyTorch)"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = []
+
+[project.scripts]
+runl = "runl.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/amazedsaint/runl"

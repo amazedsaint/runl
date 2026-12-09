@@ -360,4 +360,458 @@ theorem fixed_share_base_floor {E : Nat} (hE : 0 < E) {alpha : Rat}
   rw [hsched_eq] at hbound
   exact hbound
 
+/-! ### Multi-Window Floor-Grid Requantization & Circuit-Breaker Fallback -/
+
+/-- Exact floor-grid checkpoint requantization matching `FixedShareEvidenceGate.requantize_checkpoint`.
+Non-base experts are floored onto the integer grid `1 / D`, and the base expert `eBase` absorbs the remainder. -/
+def requantizeWeights {E : Nat} (D : Nat) (eBase : Fin E) (w : Fin E → Rat) : Fin E → Rat :=
+  let nonBase : Fin E → Rat := fun e =>
+    if e = eBase then 0 else ((w e * (D : Rat)).floor : Rat) / (D : Rat)
+  fun e => if e = eBase then 1 - finSum nonBase else nonBase e
+
+/-- Helper: floor of a non-negative rational is non-negative as a rational. -/
+private theorem floor_nonneg_rat {x : Rat} (hx : 0 ≤ x) : (0 : Rat) ≤ (x.floor : Rat) := by
+  have h0 : (0 : Int) ≤ x.floor := Rat.le_floor_iff.mpr (by simpa using hx)
+  exact Rat.intCast_nonneg.mpr h0
+
+/-- Requantization never decreases the baseline expert weight (`w eBase ≤ w' eBase`). -/
+theorem requantizeWeights_base_ge {E : Nat} (hE : 0 < E) {D : Nat} (hDE : E ≤ D)
+    (eBase : Fin E) {w : Fin E → Rat} (hw : OnSimplex w) :
+    w eBase ≤ requantizeWeights D eBase w eBase := by
+  have hDpos : (0 : Rat) < (D : Rat) := natCast_pos_rat (Nat.lt_of_lt_of_le hE hDE)
+  have hDne : (D : Rat) ≠ 0 := Rat.ne_of_gt hDpos
+  unfold requantizeWeights
+  simp only [ite_true]
+  let nonBase : Fin E → Rat := fun e =>
+    if e = eBase then 0 else ((w e * (D : Rat)).floor : Rat) / (D : Rat)
+  let baseDrop : Fin E → Rat := fun e => if e = eBase then 0 else w e
+  have hle : ∀ e : Fin E, nonBase e ≤ baseDrop e := by
+    intro e
+    by_cases h : e = eBase
+    · simp [nonBase, baseDrop, h]
+    · simp only [nonBase, baseDrop, h, ite_false]
+      have hfl : ((w e * (D : Rat)).floor : Rat) ≤ w e * (D : Rat) := Rat.floor_le (w e * (D : Rat))
+      have hdiv := rat_div_le_div_of_pos hfl hDpos
+      have hcancel : (w e * (D : Rat)) / (D : Rat) = w e := by
+        rw [Rat.div_def, Rat.mul_assoc, Rat.mul_inv_cancel (D : Rat) hDne, Rat.mul_one]
+      rw [hcancel] at hdiv
+      exact hdiv
+  have hsum_le : finSum nonBase ≤ finSum baseDrop := finSum_le_finSum hle
+  have hsplit : finSum w = finSum (fun e => (if e = eBase then w eBase else 0) + baseDrop e) := by
+    apply finSum_congr
+    intro e
+    by_cases h : e = eBase
+    · subst h; simp [baseDrop, Rat.add_zero]
+    · simp [baseDrop, h, Rat.zero_add]
+  rw [finSum_add, finSum_single] at hsplit
+  have hdrop : finSum baseDrop = 1 - w eBase := by
+    rw [hw.2] at hsplit
+    grind
+  grind
+
+/-- Exact floor-grid checkpoint requantization preserves the probability simplex. -/
+theorem requantizeWeights_onSimplex {E : Nat} (hE : 0 < E) {D : Nat} (hDE : E ≤ D)
+    (eBase : Fin E) {w : Fin E → Rat} (hw : OnSimplex w) :
+    OnSimplex (requantizeWeights D eBase w) := by
+  have hDpos : (0 : Rat) < (D : Rat) := natCast_pos_rat (Nat.lt_of_lt_of_le hE hDE)
+  have hbase_ge := requantizeWeights_base_ge hE hDE eBase hw
+  let nonBase : Fin E → Rat := fun e =>
+    if e = eBase then 0 else ((w e * (D : Rat)).floor : Rat) / (D : Rat)
+  refine ⟨?_, ?_⟩
+  · intro e
+    by_cases h : e = eBase
+    · subst h
+      exact Rat.le_trans (hw.1 e) hbase_ge
+    · unfold requantizeWeights
+      simp only [h, ite_false]
+      exact rat_div_nonneg (floor_nonneg_rat (Rat.mul_nonneg (hw.1 e) (rat_le_of_lt hDpos))) hDpos
+  · have hrew : finSum (requantizeWeights D eBase w) =
+        finSum (fun e => (if e = eBase then 1 - finSum nonBase else 0) + nonBase e) := by
+      apply finSum_congr
+      intro e
+      unfold requantizeWeights
+      by_cases h : e = eBase
+      · subst h; simp [nonBase, Rat.add_zero]
+      · simp [nonBase, h, Rat.zero_add]
+    rw [hrew, finSum_add, finSum_single]
+    grind
+
+/-- Final Fixed-Share weights after running a trace `ps`. -/
+def fixedShareWeights {E : Nat} (alpha : Rat) : (Fin E → Rat) → List (Fin E → Rat) → (Fin E → Rat)
+  | w, [] => w
+  | w, p :: ps => fixedShareWeights alpha (fixedShareStep alpha w p) ps
+
+theorem fixedShareWeights_onSimplex {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) :
+    ∀ (ps : List (Fin E → Rat)) {w : Fin E → Rat},
+      OnSimplex w → (∀ p ∈ ps, PosLikelihoods p) →
+      OnSimplex (fixedShareWeights alpha w ps)
+  | [], _, hw, _ => hw
+  | p :: ps, w, hw, hps =>
+    fixedShareWeights_onSimplex hE ha0 ha1 ps
+      (fixedShareStep_onSimplex hE ha0 ha1 hw (hps p (by simp)))
+      (fun q hq => hps q (by simp [hq]))
+
+/-- Window-level invariant linking start weight, cumulative mixture, and end weight (valid even for empty windows). -/
+theorem fixed_share_window_invariant {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) (eBase : Fin E) :
+    ∀ (ps : List (Fin E → Rat)) {w : Fin E → Rat},
+      OnSimplex w → (∀ p ∈ ps, PosLikelihoods p) →
+      w eBase * ratPow (1 - alpha) ps.length * expertCumLikelihood eBase ps ≤
+        cumMixLikelihood alpha w ps * fixedShareWeights alpha w ps eBase
+  | [], w, _, _ => by
+    simp [fixedShareWeights, cumMixLikelihood, expertCumLikelihood, Rat.mul_one, Rat.one_mul]
+  | p :: ps, w, hw, hps => by
+    have hp : PosLikelihoods p := hps p (by simp)
+    have hrest : ∀ q ∈ ps, PosLikelihoods q := fun q hq => hps q (by simp [hq])
+    have hw1 : OnSimplex (fixedShareStep alpha w p) :=
+      fixedShareStep_onSimplex hE ha0 ha1 hw hp
+    have hm : 0 < mixLikelihood w p := mixLikelihood_pos hw hp
+    have hmne : mixLikelihood w p ≠ 0 := Rat.ne_of_gt hm
+    have hEpos : (0 : Rat) < (E : Rat) := natCast_pos_rat hE
+    have h1ma : 0 ≤ 1 - alpha := rat_sub_nonneg_of_le ha1
+    have haE : 0 ≤ alpha / (E : Rat) := rat_div_nonneg ha0 hEpos
+    have hIH := fixed_share_window_invariant hE ha0 ha1 eBase ps hw1 hrest
+    have hmul := rat_mul_le_mul_of_nonneg_left hIH (rat_le_of_lt hm)
+    have hstep : (1 - alpha) * (w eBase * p eBase) ≤
+        mixLikelihood w p * fixedShareStep alpha w p eBase := by
+      unfold fixedShareStep bayesPosterior
+      rw [Rat.mul_add]
+      have hterm1 : mixLikelihood w p * ((1 - alpha) * (w eBase * p eBase / mixLikelihood w p)) =
+          (1 - alpha) * (w eBase * p eBase) := by
+        rw [Rat.div_def]
+        have hc : mixLikelihood w p * ((1 - alpha) * (w eBase * p eBase * (mixLikelihood w p)⁻¹)) =
+            (1 - alpha) * (w eBase * p eBase) * (mixLikelihood w p * (mixLikelihood w p)⁻¹) := by
+          grind
+        rw [hc, Rat.mul_inv_cancel (mixLikelihood w p) hmne, Rat.mul_one]
+      rw [hterm1]
+      have hterm2 : 0 ≤ mixLikelihood w p * (alpha / (E : Rat)) :=
+        Rat.mul_nonneg (rat_le_of_lt hm) haE
+      grind
+    have htail_nn : 0 ≤ ratPow (1 - alpha) ps.length * expertCumLikelihood eBase ps :=
+      Rat.mul_nonneg (ratPow_nonneg h1ma _) (expertCumLikelihood_nonneg eBase ps hrest)
+    have hchain := rat_mul_le_mul_of_nonneg_right hstep htail_nn
+    simp only [List.length_cons, ratPow_succ, expertCumLikelihood, cumMixLikelihood, fixedShareWeights]
+    have h1 : w eBase * ((1 - alpha) * ratPow (1 - alpha) ps.length) * (p eBase * expertCumLikelihood eBase ps) =
+        ((1 - alpha) * (w eBase * p eBase)) * (ratPow (1 - alpha) ps.length * expertCumLikelihood eBase ps) := by
+      grind
+    have h2 : mixLikelihood w p * fixedShareStep alpha w p eBase *
+          (ratPow (1 - alpha) ps.length * expertCumLikelihood eBase ps) =
+        mixLikelihood w p * (fixedShareStep alpha w p eBase * ratPow (1 - alpha) ps.length *
+          expertCumLikelihood eBase ps) := by
+      grind
+    have h3 : mixLikelihood w p * (cumMixLikelihood alpha (fixedShareStep alpha w p) ps *
+          fixedShareWeights alpha (fixedShareStep alpha w p) ps eBase) =
+        mixLikelihood w p * cumMixLikelihood alpha (fixedShareStep alpha w p) ps *
+          fixedShareWeights alpha (fixedShareStep alpha w p) ps eBase := by
+      grind
+    rw [h1]
+    rw [h2] at hchain
+    rw [h3] at hmul
+    exact Rat.le_trans hchain hmul
+
+/-- Cumulative mixture likelihood across multiple requantized audit windows. -/
+def multiWindowMix {E : Nat} (alpha : Rat) (D : Nat) (eBase : Fin E) :
+    (Fin E → Rat) → List (List (Fin E → Rat)) → Rat
+  | _, [] => 1
+  | w, win :: rest =>
+    let wEnd := fixedShareWeights alpha w win
+    let wNext := requantizeWeights D eBase wEnd
+    cumMixLikelihood alpha w win * multiWindowMix alpha D eBase wNext rest
+
+/-- Final weights after multiple requantized audit windows. -/
+def multiWindowWeights {E : Nat} (alpha : Rat) (D : Nat) (eBase : Fin E) :
+    (Fin E → Rat) → List (List (Fin E → Rat)) → (Fin E → Rat)
+  | w, [] => w
+  | w, win :: rest =>
+    let wEnd := fixedShareWeights alpha w win
+    let wNext := requantizeWeights D eBase wEnd
+    multiWindowWeights alpha D eBase wNext rest
+
+/-- Total number of steps across all audit windows. -/
+def totalWindowSteps {E : Nat} : List (List (Fin E → Rat)) → Nat
+  | [] => 0
+  | win :: rest => win.length + totalWindowSteps rest
+
+theorem expertCumLikelihood_append {E : Nat} (e : Fin E) :
+    ∀ (l1 l2 : List (Fin E → Rat)),
+      expertCumLikelihood e (l1 ++ l2) = expertCumLikelihood e l1 * expertCumLikelihood e l2
+  | [], _ => by simp [expertCumLikelihood, Rat.one_mul]
+  | p :: ps, l2 => by
+    simp only [List.cons_append, expertCumLikelihood, expertCumLikelihood_append e ps l2, Rat.mul_assoc]
+
+theorem cumMixLikelihood_nonneg {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) :
+    ∀ (ps : List (Fin E → Rat)) {w : Fin E → Rat},
+      OnSimplex w → (∀ p ∈ ps, PosLikelihoods p) → 0 ≤ cumMixLikelihood alpha w ps
+  | [], _, _, _ => by simp [cumMixLikelihood]; grind
+  | p :: ps, w, hw, hps => by
+    have hp := hps p (by simp)
+    have hrest : ∀ q ∈ ps, PosLikelihoods q := fun q hq => hps q (by simp [hq])
+    simp only [cumMixLikelihood]
+    exact Rat.mul_nonneg (rat_le_of_lt (mixLikelihood_pos hw hp))
+      (cumMixLikelihood_nonneg hE ha0 ha1 ps (fixedShareStep_onSimplex hE ha0 ha1 hw hp) hrest)
+
+theorem multiWindow_invariant {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) {D : Nat} (hDE : E ≤ D) (eBase : Fin E) :
+    ∀ (wins : List (List (Fin E → Rat))) {w : Fin E → Rat},
+      OnSimplex w → (∀ win ∈ wins, ∀ p ∈ win, PosLikelihoods p) →
+      w eBase * ratPow (1 - alpha) (totalWindowSteps wins) * expertCumLikelihood eBase wins.flatten ≤
+        multiWindowMix alpha D eBase w wins * multiWindowWeights alpha D eBase w wins eBase
+  | [], w, _, _ => by
+    simp [totalWindowSteps, List.flatten, expertCumLikelihood, multiWindowMix, multiWindowWeights,
+      Rat.mul_one, Rat.one_mul]
+  | win :: rest, w, hw, hwins => by
+    have hwin : ∀ p ∈ win, PosLikelihoods p := hwins win (by simp)
+    have hrest : ∀ wn ∈ rest, ∀ p ∈ wn, PosLikelihoods p := fun wn hwn => hwins wn (by simp [hwn])
+    have hwEnd : OnSimplex (fixedShareWeights alpha w win) :=
+      fixedShareWeights_onSimplex hE ha0 ha1 win hw hwin
+    have hwNext : OnSimplex (requantizeWeights D eBase (fixedShareWeights alpha w win)) :=
+      requantizeWeights_onSimplex hE hDE eBase hwEnd
+    have hbase_ge : fixedShareWeights alpha w win eBase ≤
+        requantizeWeights D eBase (fixedShareWeights alpha w win) eBase :=
+      requantizeWeights_base_ge hE hDE eBase hwEnd
+    have hWinInv := fixed_share_window_invariant hE ha0 ha1 eBase win hw hwin
+    have hRestInv := multiWindow_invariant hE ha0 ha1 hDE eBase rest hwNext hrest
+    have hmix_nn : 0 ≤ cumMixLikelihood alpha w win := cumMixLikelihood_nonneg hE ha0 ha1 win hw hwin
+    have h1ma : 0 ≤ 1 - alpha := rat_sub_nonneg_of_le ha1
+    have hrest_flat : ∀ p ∈ rest.flatten, PosLikelihoods p := by
+      intro p hp
+      rcases List.mem_flatten.mp hp with ⟨wn, hwn, hpwn⟩
+      exact hrest wn hwn p hpwn
+    have htail_nn : 0 ≤ ratPow (1 - alpha) (totalWindowSteps rest) * expertCumLikelihood eBase rest.flatten :=
+      Rat.mul_nonneg (ratPow_nonneg h1ma _) (expertCumLikelihood_nonneg eBase rest.flatten hrest_flat)
+    have hstep1 : cumMixLikelihood alpha w win * fixedShareWeights alpha w win eBase ≤
+        cumMixLikelihood alpha w win * requantizeWeights D eBase (fixedShareWeights alpha w win) eBase :=
+      rat_mul_le_mul_of_nonneg_left hbase_ge hmix_nn
+    have hstep2 := Rat.le_trans hWinInv hstep1
+    have hstep3 := rat_mul_le_mul_of_nonneg_right hstep2 htail_nn
+    have hstep4 := rat_mul_le_mul_of_nonneg_left hRestInv hmix_nn
+    simp only [totalWindowSteps, List.flatten_cons, multiWindowMix, multiWindowWeights]
+    rw [ratPow_add, expertCumLikelihood_append]
+    have hlhs : w eBase * (ratPow (1 - alpha) win.length * ratPow (1 - alpha) (totalWindowSteps rest)) *
+          (expertCumLikelihood eBase win * expertCumLikelihood eBase rest.flatten) =
+        (w eBase * ratPow (1 - alpha) win.length * expertCumLikelihood eBase win) *
+          (ratPow (1 - alpha) (totalWindowSteps rest) * expertCumLikelihood eBase rest.flatten) := by
+      grind
+    have hmid : cumMixLikelihood alpha w win * requantizeWeights D eBase (fixedShareWeights alpha w win) eBase *
+          (ratPow (1 - alpha) (totalWindowSteps rest) * expertCumLikelihood eBase rest.flatten) =
+        cumMixLikelihood alpha w win * (requantizeWeights D eBase (fixedShareWeights alpha w win) eBase *
+          ratPow (1 - alpha) (totalWindowSteps rest) * expertCumLikelihood eBase rest.flatten) := by
+      grind
+    have hrhs : cumMixLikelihood alpha w win *
+          (multiWindowMix alpha D eBase (requantizeWeights D eBase (fixedShareWeights alpha w win)) rest *
+            multiWindowWeights alpha D eBase (requantizeWeights D eBase (fixedShareWeights alpha w win)) rest eBase) =
+        cumMixLikelihood alpha w win *
+          multiWindowMix alpha D eBase (requantizeWeights D eBase (fixedShareWeights alpha w win)) rest *
+          multiWindowWeights alpha D eBase (requantizeWeights D eBase (fixedShareWeights alpha w win)) rest eBase := by
+      grind
+    rw [hlhs]
+    rw [hmid] at hstep3
+    rw [hrhs] at hstep4
+    exact Rat.le_trans hstep3 hstep4
+
+theorem multiWindowWeights_onSimplex {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) {D : Nat} (hDE : E ≤ D) (eBase : Fin E) :
+    ∀ (wins : List (List (Fin E → Rat))) {w : Fin E → Rat},
+      OnSimplex w → (∀ win ∈ wins, ∀ p ∈ win, PosLikelihoods p) →
+      OnSimplex (multiWindowWeights alpha D eBase w wins)
+  | [], _, hw, _ => hw
+  | win :: rest, w, hw, hwins => by
+    have hwin := hwins win (by simp)
+    have hrest : ∀ wn ∈ rest, ∀ p ∈ wn, PosLikelihoods p := fun wn hwn => hwins wn (by simp [hwn])
+    have hwEnd := fixedShareWeights_onSimplex hE ha0 ha1 win hw hwin
+    have hwNext := requantizeWeights_onSimplex hE hDE eBase hwEnd
+    exact multiWindowWeights_onSimplex hE ha0 ha1 hDE eBase rest hwNext hrest
+
+theorem multiWindowMix_nonneg {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) {D : Nat} (hDE : E ≤ D) (eBase : Fin E) :
+    ∀ (wins : List (List (Fin E → Rat))) {w : Fin E → Rat},
+      OnSimplex w → (∀ win ∈ wins, ∀ p ∈ win, PosLikelihoods p) →
+      0 ≤ multiWindowMix alpha D eBase w wins
+  | [], _, _, _ => by simp [multiWindowMix]; grind
+  | win :: rest, w, hw, hwins => by
+    have hwin := hwins win (by simp)
+    have hrest : ∀ wn ∈ rest, ∀ p ∈ wn, PosLikelihoods p := fun wn hwn => hwins wn (by simp [hwn])
+    have hwEnd := fixedShareWeights_onSimplex hE ha0 ha1 win hw hwin
+    have hwNext := requantizeWeights_onSimplex hE hDE eBase hwEnd
+    simp only [multiWindowMix]
+    exact Rat.mul_nonneg (cumMixLikelihood_nonneg hE ha0 ha1 win hw hwin)
+      (multiWindowMix_nonneg hE ha0 ha1 hDE eBase rest hwNext hrest)
+
+/-- Multi-Window Requantized Base Floor:
+Compacting rational denominators via floor-grid `requantizeWeights` between audit windows
+preserves the global base-model regret floor across arbitrarily many windows with ZERO extra regret. -/
+theorem multiWindow_base_floor {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) {D : Nat} (hDE : E ≤ D) (eBase : Fin E)
+    (wins : List (List (Fin E → Rat))) {w : Fin E → Rat}
+    (hw : OnSimplex w) (hwins : ∀ win ∈ wins, ∀ p ∈ win, PosLikelihoods p) :
+    w eBase * ratPow (1 - alpha) (totalWindowSteps wins) * expertCumLikelihood eBase wins.flatten ≤
+      multiWindowMix alpha D eBase w wins := by
+  have hInv := multiWindow_invariant hE ha0 ha1 hDE eBase wins hw hwins
+  have hwFinal := multiWindowWeights_onSimplex hE ha0 ha1 hDE eBase wins hw hwins
+  have hmix_nn := multiWindowMix_nonneg hE ha0 ha1 hDE eBase wins hw hwins
+  have hle1 : multiWindowWeights alpha D eBase w wins eBase ≤ 1 := by
+    have hsingle := single_le_finSum hwFinal.1 eBase
+    rw [hwFinal.2] at hsingle
+    exact hsingle
+  have hmul1 : multiWindowMix alpha D eBase w wins * multiWindowWeights alpha D eBase w wins eBase ≤
+      multiWindowMix alpha D eBase w wins * 1 :=
+    rat_mul_le_mul_of_nonneg_left hle1 hmix_nn
+  rw [Rat.mul_one] at hmul1
+  exact Rat.le_trans hInv hmul1
+
+/-! ### Fail-Closed Circuit-Breaker & Unhealthy-Route Substitution -/
+
+/-- Substitute baseline likelihood `p eBase` for any unhealthy/crashed challenger route. -/
+def safeLikelihoods {E : Nat} (eBase : Fin E) (healthy : Fin E → Bool) (p : Fin E → Rat) : Fin E → Rat :=
+  fun e => if healthy e then p e else p eBase
+
+theorem safeLikelihoods_pos {E : Nat} (eBase : Fin E) (healthy : Fin E → Bool) {p : Fin E → Rat}
+    (hBase : 0 < p eBase) (hHealthy : ∀ e, healthy e = true → 0 < p e) :
+    PosLikelihoods (safeLikelihoods eBase healthy p) := by
+  intro e
+  unfold safeLikelihoods
+  cases h : healthy e
+  · exact hBase
+  · exact hHealthy e h
+
+theorem safeLikelihoods_base_eq {E : Nat} (eBase : Fin E) (healthy : Fin E → Bool) (p : Fin E → Rat) :
+    safeLikelihoods eBase healthy p eBase = p eBase := by
+  unfold safeLikelihoods
+  cases healthy eBase <;> rfl
+
+theorem mixLikelihood_const {E : Nat} {w : Fin E → Rat} (hw : OnSimplex w) (c : Rat) :
+    mixLikelihood w (fun _ => c) = c := by
+  unfold mixLikelihood
+  rw [finSum_mul_right, hw.2, Rat.one_mul]
+
+theorem bayesPosterior_const {E : Nat} {w : Fin E → Rat} (hw : OnSimplex w) {c : Rat} (hc : 0 < c) :
+    bayesPosterior w (fun _ => c) = w := by
+  funext e
+  unfold bayesPosterior
+  rw [mixLikelihood_const hw c, Rat.div_def, Rat.mul_assoc,
+      Rat.mul_inv_cancel c (Rat.ne_of_gt hc), Rat.mul_one]
+
+/-- A circuit-breaker step: when `tripped = true`, the router fails closed to `eBase` and freezes weights;
+otherwise it runs Fixed-Share over `safeLikelihoods eBase healthy p`. -/
+structure CBStep (E : Nat) where
+  tripped : Bool
+  healthy : Fin E → Bool
+  p : Fin E → Rat
+
+def cbCumLikelihood {E : Nat} (alpha : Rat) (eBase : Fin E) :
+    (Fin E → Rat) → List (CBStep E) → Rat
+  | _, [] => 1
+  | w, s :: rest =>
+    if s.tripped then
+      s.p eBase * cbCumLikelihood alpha eBase w rest
+    else
+      let psafe := safeLikelihoods eBase s.healthy s.p
+      mixLikelihood w psafe * cbCumLikelihood alpha eBase (fixedShareStep alpha w psafe) rest
+
+def cbUntrippedSafe {E : Nat} (eBase : Fin E) : List (CBStep E) → List (Fin E → Rat)
+  | [] => []
+  | s :: rest =>
+    if s.tripped then cbUntrippedSafe eBase rest
+    else safeLikelihoods eBase s.healthy s.p :: cbUntrippedSafe eBase rest
+
+def cbTrippedBaseProd {E : Nat} (eBase : Fin E) : List (CBStep E) → Rat
+  | [] => 1
+  | s :: rest =>
+    if s.tripped then s.p eBase * cbTrippedBaseProd eBase rest
+    else cbTrippedBaseProd eBase rest
+
+theorem cb_factorization {E : Nat} (alpha : Rat) (eBase : Fin E) :
+    ∀ (steps : List (CBStep E)) (w : Fin E → Rat),
+      cbCumLikelihood alpha eBase w steps =
+        cbTrippedBaseProd eBase steps * cumMixLikelihood alpha w (cbUntrippedSafe eBase steps)
+  | [], _ => by simp [cbCumLikelihood, cbTrippedBaseProd, cbUntrippedSafe, cumMixLikelihood]
+  | s :: rest, w => by
+    cases h : s.tripped
+    · simp only [cbCumLikelihood, cbTrippedBaseProd, cbUntrippedSafe, h, Bool.false_eq_true, ite_false,
+        cumMixLikelihood]
+      rw [cb_factorization alpha eBase rest (fixedShareStep alpha w (safeLikelihoods eBase s.healthy s.p))]
+      grind
+    · simp only [cbCumLikelihood, cbTrippedBaseProd, cbUntrippedSafe, h, ite_true]
+      rw [cb_factorization alpha eBase rest w]
+      grind
+
+theorem cb_base_prod_split {E : Nat} (eBase : Fin E) :
+    ∀ (steps : List (CBStep E)),
+      expertCumLikelihood eBase (steps.map (·.p)) =
+        cbTrippedBaseProd eBase steps * expertCumLikelihood eBase (cbUntrippedSafe eBase steps)
+  | [] => by simp [expertCumLikelihood, cbTrippedBaseProd, cbUntrippedSafe]
+  | s :: rest => by
+    cases h : s.tripped
+    · simp only [List.map_cons, expertCumLikelihood, cbTrippedBaseProd, cbUntrippedSafe, h,
+        Bool.false_eq_true, ite_false, safeLikelihoods_base_eq]
+      rw [cb_base_prod_split eBase rest]
+      grind
+    · simp only [List.map_cons, expertCumLikelihood, cbTrippedBaseProd, cbUntrippedSafe, h, ite_true]
+      rw [cb_base_prod_split eBase rest]
+      grind
+
+theorem cbTrippedBaseProd_nonneg {E : Nat} (eBase : Fin E) :
+    ∀ (steps : List (CBStep E)), (∀ s ∈ steps, 0 < s.p eBase) → 0 ≤ cbTrippedBaseProd eBase steps
+  | [], _ => by simp [cbTrippedBaseProd]; grind
+  | s :: rest, h => by
+    cases ht : s.tripped
+    · simp only [cbTrippedBaseProd, ht, Bool.false_eq_true, ite_false]
+      exact cbTrippedBaseProd_nonneg eBase rest (fun x hx => h x (by simp [hx]))
+    · simp only [cbTrippedBaseProd, ht, ite_true]
+      exact Rat.mul_nonneg (rat_le_of_lt (h s (by simp)))
+        (cbTrippedBaseProd_nonneg eBase rest (fun x hx => h x (by simp [hx])))
+
+/-- When all steps trip the circuit breaker, `cbCumLikelihood` equals baseline identically (zero regret). -/
+theorem cb_all_tripped_zero_regret {E : Nat} (alpha : Rat) (eBase : Fin E)
+    (w : Fin E → Rat) (steps : List (CBStep E))
+    (hall : cbUntrippedSafe eBase steps = []) :
+    cbCumLikelihood alpha eBase w steps = expertCumLikelihood eBase (steps.map (·.p)) := by
+  rw [cb_factorization, cb_base_prod_split, hall]
+  simp [cumMixLikelihood, expertCumLikelihood]
+
+/-- Circuit-Breaker Base Floor:
+Fail-closed breaker trips and unhealthy-challenger baseline substitutions preserve the exact
+Fixed-Share base floor with exponent `n_untripped - 1`. -/
+theorem cb_base_floor {E : Nat} (hE : 0 < E) {alpha : Rat}
+    (ha0 : 0 ≤ alpha) (ha1 : alpha ≤ 1) (eBase : Fin E)
+    (steps : List (CBStep E)) {w : Fin E → Rat} (hw : OnSimplex w)
+    (hBase : ∀ s ∈ steps, 0 < s.p eBase)
+    (hHealthy : ∀ s ∈ steps, ∀ e, s.healthy e = true → 0 < s.p e)
+    (hne : 0 < (cbUntrippedSafe eBase steps).length) :
+    w eBase * ratPow (1 - alpha) ((cbUntrippedSafe eBase steps).length - 1) *
+        expertCumLikelihood eBase (steps.map (·.p)) ≤
+      cbCumLikelihood alpha eBase w steps := by
+  have hpos_un : ∀ q ∈ cbUntrippedSafe eBase steps, PosLikelihoods q := by
+    clear hne
+    induction steps with
+    | nil => intro q hq; cases hq
+    | cons s rest ih =>
+      intro q hq
+      cases ht : s.tripped
+      · simp only [cbUntrippedSafe, ht, Bool.false_eq_true, ite_false, List.mem_cons] at hq
+        rcases hq with rfl | hmem
+        · exact safeLikelihoods_pos eBase s.healthy (hBase s (by simp)) (hHealthy s (by simp))
+        · exact ih (fun x hx => hBase x (by simp [hx])) (fun x hx => hHealthy x (by simp [hx])) q hmem
+      · simp only [cbUntrippedSafe, ht, ite_true] at hq
+        exact ih (fun x hx => hBase x (by simp [hx])) (fun x hx => hHealthy x (by simp [hx])) q hq
+  cases hun : cbUntrippedSafe eBase steps with
+  | nil => rw [hun] at hne; cases hne
+  | cons q0 qs =>
+    have hq0 : PosLikelihoods q0 := hpos_un q0 (by rw [hun]; simp)
+    have hqs : ∀ q ∈ qs, PosLikelihoods q := fun q hq => hpos_un q (by rw [hun]; simp [hq])
+    have hbase := fixed_share_base_floor hE ha0 ha1 eBase q0 qs hw hq0 hqs
+    have htrip_nn : 0 ≤ cbTrippedBaseProd eBase steps := cbTrippedBaseProd_nonneg eBase steps hBase
+    have hmul := rat_mul_le_mul_of_nonneg_left hbase htrip_nn
+    rw [cb_factorization, cb_base_prod_split, hun]
+    simp only [List.length_cons, Nat.add_sub_cancel]
+    have hlhs : w eBase * ratPow (1 - alpha) qs.length *
+          (cbTrippedBaseProd eBase steps * expertCumLikelihood eBase (q0 :: qs)) =
+        cbTrippedBaseProd eBase steps *
+          (w eBase * ratPow (1 - alpha) qs.length * expertCumLikelihood eBase (q0 :: qs)) := by
+      grind
+    rw [hlhs]
+    exact hmul
+
 end Runl.EvidenceGate

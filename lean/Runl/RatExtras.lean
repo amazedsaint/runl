@@ -250,4 +250,43 @@ theorem finSum_pos_of_pos {n : Nat} {f : Fin n → Rat}
     0 < finSum f :=
   listSum_pos_of_mem_pos (List.finRange n) (fun j _ => hnn j) (List.mem_finRange i) hpos
 
+theorem ratPow_add (x : Rat) (a b : Nat) :
+    ratPow x (a + b) = ratPow x a * ratPow x b := by
+  induction a with
+  | zero => simp [ratPow, Rat.one_mul]
+  | succ k ih =>
+    rw [Nat.succ_add, ratPow_succ, ratPow_succ, ih, Rat.mul_assoc]
+
+theorem rat_div_le_div_of_pos {a b c : Rat} (h : a ≤ b) (hc : 0 < c) :
+    a / c ≤ b / c := by
+  rw [Rat.div_def, Rat.div_def]
+  exact rat_mul_le_mul_of_nonneg_right h (rat_le_of_lt (Rat.inv_pos.mpr hc))
+
+theorem listSum_single_of_not_mem {α : Type} [DecidableEq α] (l : List α) (j : α) (c : Rat)
+    (hnot : j ∉ l) : listSum l (fun x => if x = j then c else 0) = 0 := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [listSum_cons]
+    have hne : x ≠ j := fun heq => hnot (by simp [heq])
+    have hnot' : j ∉ xs := fun hmem => hnot (by simp [hmem])
+    simp [hne, ih hnot', Rat.zero_add]
+
+theorem listSum_single_of_nodup {α : Type} [DecidableEq α] (l : List α) (j : α) (c : Rat)
+    (hnd : l.Nodup) (hmem : j ∈ l) :
+    listSum l (fun x => if x = j then c else 0) = c := by
+  induction l with
+  | nil => cases hmem
+  | cons x xs ih =>
+    rw [listSum_cons]
+    rcases List.nodup_cons.mp hnd with ⟨hxnot, hndxs⟩
+    rcases List.mem_cons.mp hmem with rfl | hmemxs
+    · simp only [↓reduceIte, listSum_single_of_not_mem xs j c hxnot, Rat.add_zero]
+    · have hne : x ≠ j := fun heq => hxnot (heq ▸ hmemxs)
+      simp only [hne, ↓reduceIte, ih hndxs hmemxs, Rat.zero_add]
+
+theorem finSum_single {n : Nat} (j : Fin n) (c : Rat) :
+    finSum (fun i : Fin n => if i = j then c else 0) = c :=
+  listSum_single_of_nodup (List.finRange n) j c (List.nodup_finRange n) (List.mem_finRange j)
+
 end Runl.RatExtras

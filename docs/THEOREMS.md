@@ -2,7 +2,7 @@
 
 This guide explains every Lean 4 theorem in `runl` in plain English, along with its exact mathematical statement, why it matters, and how anti-vacuity is enforced.
 
-All proofs are written in **Lean 4.36.0** using only core `Std` (zero Mathlib dependency). Every theorem builds with **0 errors**, **0 warnings**, **0 `sorry`**, **0 `native_decide`**, and depends exclusively on standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`).
+All proofs are written in **Lean 4.36.0** using only core `Std` (zero Mathlib dependency). Every theorem builds with **0 errors**, **0 warnings**, **0 `sorry`**, **0 `native_decide`**, and depends exclusively on standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`). Total: **51 audited library theorems** in `lean/Runl/` plus proved tail-recursive evaluator equivalences in `lean/Main.lean`.
 
 ---
 
@@ -15,6 +15,10 @@ Why exact rationals? Instead of approximating logarithms in floating point, `run
 - **`fixed_share_k_switch_bound`**: For **any** non-empty expert schedule $(e_0, \dots, e_{T-1})$ with $k$ switches ($e_t \neq e_{t-1}$):
   $$w_0(e_0) \cdot (1-\alpha)^{T-1-k} \cdot \left(\frac{\alpha}{E}\right)^k \cdot \prod_{t=0}^{T-1} p_t(e_t) \le M_T.$$
 - **`fixed_share_base_floor`**: Specializing $k = 0$ to the frozen base model $e_{\text{base}}$ yields $w_0(e_{\text{base}})(1-\alpha)^{T-1} L_T(e_{\text{base}}) \le M_T$ (a bounded linear-in-$T$ overhead of $\approx \alpha T$ nats; note that this is a bounded cost, not zero harm, unless $\alpha = 0$ or paired with `MarginShield`).
+- **`requantizeWeights_base_ge` & `requantizeWeights_onSimplex`**: Exact floor-grid checkpoint compaction onto $1/D$ ($D \ge E > 0$) preserves simplex membership and never reduces the baseline weight ($w(e_{\text{base}}) \le \tilde{w}(e_{\text{base}})$).
+- **`fixed_share_window_invariant` & `multiWindow_base_floor`**: Composing $K$ audit windows separated by `requantizeWeights` adds **zero** extra base-floor regret across arbitrarily many windows:
+  $$w_0(e_{\text{base}}) \cdot (1-\alpha)^{\sum_k |W_k|} \cdot L_{\text{flat}}(e_{\text{base}}) \le M_{\text{multi}}.$$
+- **`safeLikelihoods_pos`, `bayesPosterior_const`, `cb_all_tripped_zero_regret`, `cb_base_floor`**: Substituting baseline likelihood $p_t(e_{\text{base}})$ for unhealthy/crashed challenger routes preserves positive likelihoods and prevents posterior poisoning; fail-closed circuit-breaker trips (`tripped = true`) tighten the base-floor exponent to $n_{\text{untripped}} - 1$ (and achieve exact zero regret when all steps trip).
 
 ---
 
