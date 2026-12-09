@@ -1,6 +1,6 @@
-# `runl`
+# runl
 
-**Formally verified runtime and continual learning for frozen language models.**
+Formally verified runtime and continual learning for frozen language models.
 
 [![Lean 4.36.0](docs/badges/lean.svg)](#1-build-the-lean-proofs-and-verifier-binary)
 [![Zero Sorry](docs/badges/proofs.svg)](#what-is-formally-proved)
@@ -8,20 +8,20 @@
 [![Python 3.11+](docs/badges/python.svg)](#quickstart)
 [![License: MIT](docs/badges/license.svg)](LICENSE)
 
-`runl` pairs a **self-contained Lean 4.36.0 formal kernel** (zero Mathlib dependencies, zero `sorry`, standard axioms only) with a **1-to-1 Python & PyTorch SDK** and a **compiled Lean receipt verifier (`runl-verify`)**.
+`runl` combines a self-contained Lean 4.36.0 proof kernel (no Mathlib dependency, zero `sorry`, standard axioms only), a native receipt verifier (`runl-verify`), and a matching Python/PyTorch SDK for adapting frozen models at runtime without touching backbone weights or invalidating the KV cache.
 
 ---
 
-## Why `runl`?
+## Motivation
 
-Adapting a frozen language model at runtime is deceptively fragile. Four failure modes show up immediately in practice:
+Online and continual adaptation on frozen language models tends to fail in four repeatable ways:
 
-1. **Self-contamination:** Updating on the model's own generated tokens reinforces repetition and drift.
-2. **Confident-token regressions:** Dense online updates often improve high-loss domain tokens while subtly breaking already-confident syntax, JSON, or tool-call tokens.
-3. **Catastrophic forgetting:** Sequential task updates overwrite weights needed for earlier tasks.
-4. **Unchecked commits:** Bad or poisoned batches mutate live state without a bounded canary budget or exact rollback.
+1. Self-contamination: training on the model's own generated tokens reinforces repetition and drift.
+2. Confident-token regressions: dense updates can improve high-loss domain tokens while breaking syntax, formatting, or facts the base model already got right.
+3. Catastrophic forgetting: updating a single set of weights sequentially overwrites earlier tasks.
+4. Unchecked commits: noisy or poisoned updates mutate live state without a statistical gate or clean rollback.
 
-`runl` treats these as **kernel invariants first**—proving them over exact rationals in Lean 4, compiling the proved kernel to a native verifier binary, and exposing clean Python and PyTorch primitives that mirror the verified specification.
+`runl` addresses these as formal kernel invariants first. The gating, shielding, quarantine, orthogonal-projection, dynamic-pool, and transactional-commit rules are proved over exact rationals in Lean 4, compiled into `runl-verify`, and mirrored in Python and PyTorch.
 
 ---
 
@@ -33,23 +33,23 @@ Adapting a frozen language model at runtime is deceptively fragile. Four failure
         ▼
   ┌─────────────────────────────────────────────────────────────────────┐
   │ 1. Logit Margin Shield  (Runl.MarginShield / LogitMarginShield)     │
-  │    High top-1 margin (μ > τ_conf) ──▶ Frozen readout (0 giveback)   │
-  │    Low margin / surprised         ──▶ Adapted mixture               │
+  │    High top-1 margin (μ > τ_conf) ──▶ Frozen readout (bit-exact)    │
+  │    Low margin (μ ≤ τ_conf)        ──▶ Adapted probability mixture   │
   ├─────────────────────────────────────────────────────────────────────┤
   │ 2. Fixed-Share Gate     (Runl.EvidenceGate / FixedShareEvidenceGate)│
-  │    Exact Herbster–Warmuth mixture over {base, slow, fast, …}        │
-  │    Shielding tightens regret exponent: (T - 1) ──▶ (n_unshielded-1) │
+  │    Exact Herbster-Warmuth mixture over {base, slow, fast, ...}      │
+  │    Shielding tightens base-floor exponent: (T - 1) -> (n_unsh - 1)  │
   ├─────────────────────────────────────────────────────────────────────┤
   │ 3. Continual Subspace & Dynamic Skill Pool                          │
   │    (Runl.OrthogonalProjection, Runl.ContinualLearning,              │
   │     Runl.DynamicSkillPool / OrthogonalContinualLearner)             │
-  │    Exact Gram–Schmidt zero forgetting + multi-epoch convergence;    │
-  │    full-rank wall |Q| = d signals transition to DynamicSkillPool    │
+  │    Exact Gram-Schmidt zero forgetting + multi-epoch convergence;    │
+  │    full-rank wall |Q| = d triggers transition to DynamicSkillPool   │
   ├─────────────────────────────────────────────────────────────────────┤
   │ 4. Mistake-Gated Memory & Transactional Commit Engine               │
   │    (Runl.MistakeCache, Runl.TransactionalCommit)                    │
-  │    Bounded segment-tagged cache, dynamic reuse guard D=R∪(Post\W),  │
-  │    exact in-place undo log, pre-state-bound receipts, canary budget │
+  │    Bounded segment-tagged cache, reuse guard D = R U (Post \ W),    │
+  │    in-place undo logs, pre-state receipts, Ladder canary gate       │
   └─────────────────────────────────────────────────────────────────────┘
         │
         ▼   Exact rational JSON bridge (`[num, den]`, zero float drift)
@@ -61,8 +61,9 @@ Adapting a frozen language model at runtime is deceptively fragile. Four failure
 ## Quickstart
 
 ### Prerequisites
-- **Lean 4.36.0** via [`elan`](https://github.com/leanprover/elan) (pinned in [`lean/lean-toolchain`](lean/lean-toolchain))
-- **Python 3.11+** (`pytest` for tests; `torch` optional for `SurpriseGatedLadderAdapter`)
+
+- Lean 4.36.0 via [`elan`](https://github.com/leanprover/elan) (pinned in [`lean/lean-toolchain`](lean/lean-toolchain))
+- Python 3.11+ (`pytest` and `hypothesis` for tests; `torch` optional for `MarginGatedLadderAdapter`)
 
 ### 1. Build the Lean proofs and verifier binary
 
@@ -71,7 +72,7 @@ cd lean
 lake build
 ```
 
-This compiles the Lean 4 library (`Runl` and all 10 proof/helper modules, plus `Main`, zero Mathlib download required) into the native verifier CLI at `lean/.lake/build/bin/runl-verify` (`39` Lake build jobs).
+This builds `Runl` and compiles the native verifier binary at `lean/.lake/build/bin/runl-verify` (`39` Lake build jobs, no Mathlib download).
 
 ### 2. Run the axiom audit
 
@@ -79,9 +80,9 @@ This compiles the Lean 4 library (`Runl` and all 10 proof/helper modules, plus `
 lake env lean Runl/Audit.lean
 ```
 
-Every audited theorem reports only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`)—zero `sorryAx`, zero `native_decide`, and zero custom axioms.
+Every audited theorem reports only standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`), with no `sorryAx`, `native_decide`, or custom axioms.
 
-### 3. Install the Python SDK and run conformance tests
+### 3. Install the Python SDK and run tests
 
 ```bash
 cd ..
@@ -89,7 +90,7 @@ python3 -m pip install -e ".[dev,torch]"
 python3 -m pytest -v
 ```
 
-The test suite checks Python SDK traces and receipt chains bit-for-bit against the compiled Lean 4 `runl-verify` executable.
+The test suite cross-checks Python SDK traces and receipt chains directly against `runl-verify` and exercises the PyTorch adapter, Ladder canary gate, and property-based fuzz checks.
 
 ---
 
@@ -98,7 +99,6 @@ The test suite checks Python SDK traces and receipt chains bit-for-bit against t
 ```python
 from fractions import Fraction
 from runl import (
-    DynamicSkillPool,
     FixedShareEvidenceGate,
     LogitMarginShield,
     OrthogonalContinualLearner,
@@ -107,9 +107,13 @@ from runl import (
     verify_with_lean,
 )
 
-# 1. Provenance-quarantined, margin-shielded Fixed-Share gate
+# 1. Provenance-quarantined, margin-shielded Fixed-Share gate with conservative base prior
 shield = LogitMarginShield(tau_conf=Fraction(2))
-gate = FixedShareEvidenceGate(num_experts=3, alpha=Fraction(1, 100), base_expert=0)
+gate = FixedShareEvidenceGate.conservative_base_prior(
+    num_experts=3,
+    base_weight=Fraction(95, 100),
+    alpha=Fraction(1, 1000),
+)
 
 decision = shield.inspect_logits([Fraction(7), Fraction(4), Fraction(2)])  # margin = 3 > 2 -> shielded
 gate.step(
@@ -120,12 +124,12 @@ gate.step(
 
 # Independently certify the exact rational trace with the compiled Lean 4 binary
 verdict = verify_with_lean(gate.to_lean_verify_payload())
-assert verdict["ok"]
+assert verdict["ok"] and verdict["bound_holds"] and verdict["simplex_ok"]
 
 # 2. Multi-task continual learning with exact zero forgetting on prior spans
 cl = OrthogonalContinualLearner(dim=3)
 cl.learn_task([([1, 0, 0], +1)], eta=1)
-cl.learn_task([([1, 1, 0], -1)], eta=1)  # Task 1 score stays bit-identical!
+cl.learn_task([([1, 1, 0], -1)], eta=1)  # Task 1 score stays bit-identical
 assert verify_with_lean(cl.to_lean_verify_payload())["ok"]
 
 # 3. Transactional canary-budgeted commits with Lean-checked receipt chains
@@ -135,47 +139,49 @@ tx.commit(verifier_ok=True, canary_ok=True)
 assert verify_with_lean(tx.to_lean_verify_payload())["ok"]
 ```
 
-For full API examples—including the PyTorch `SurpriseGatedLadderAdapter` and `TrackedStore` undo logs—see **[docs/SDK_GUIDE.md](docs/SDK_GUIDE.md)**.
+For PyTorch integration, early-exit margin gating, KL-anchored slow-skill consolidation, and undo logs, see [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md).
 
 ---
 
 ## What Is Formally Proved
 
-`runl` contains **43 audited theorems** (including 3 negative mutation counterexamples in `AntiVacuity.lean`) plus concrete satisfiability witnesses across its Lean 4 modules. Highlights:
+`runl` contains 43 audited theorems in `lean/Runl/` (including negative mutation counterexamples in `AntiVacuity.lean`) plus proved tail-recursive evaluator equivalences (`fixedShareStepArr_eq`, `shieldedCumLikelihoodArr_eq`) in `lean/Main.lean`.
 
-- **Fixed-Share & Shielded Regret (`Runl.EvidenceGate`, `Runl.MarginShield`):** Exact multiplicative Herbster–Warmuth $k$-switching bound over `Rat`, logit margin argmax stability ($|\delta|_{\max} < \mu/2$), and the composite theorem proving margin shielding reduces the base-floor exponent from $T - 1$ to $n_{\text{unshielded}} - 1$ (and exact `0` regret when $n_{\text{unshielded}} = 0$).
-- **Continual Learning in the Linear / Frozen-Feature Model (`Runl.OrthogonalProjection`, `Runl.ContinualLearning`):** Simultaneous exact zero forgetting across arbitrary multi-task chains $T_1, \dots, T_K$, exact rational Cauchy–Schwarz, general step-size $0 < \eta < 2\gamma/R^2$ and parameter-free Novikoff bounds, **multi-epoch zero-mistake convergence** (`runContinualEpochs_converges`), plus a Bessel-inequality proof that fixed-dimension zero-forgetting freezes completely once $|Q| = d$.
-- **Dynamic Skill Spawning (`Runl.DynamicSkillPool`):** Growing-pool Fixed-Share retention bound $w_0[j](1-\beta)^s(1-\alpha)^t L_{\text{tr}}(j) \le M_{\text{tr}}$ plus the post-birth retention corollary (`spawned_skill_post_birth_retention`) for newly spawned skills.
-- **Provenance, Episodic Memory & Transactional Commits (`Runl.Provenance`, `Runl.MistakeCache`, `Runl.TransactionalCommit`):** 2-trace external-projection noninterference, bounded mistake-gated cache invariants, dynamic-footprint certificate reuse ($D = R \cup (\text{Post} \setminus W)$) over a branching transaction DSL, exact in-place undo logs (`undo ∘ apply = id`), and telescoping canary budgets.
-- **Native Lean Verifier (`runl-verify`):** Independently checks exact-rational JSON traces for `verify_fixed_share`, `verify_receipt_chain`, `verify_dynamic_pool`, and `verify_continual_learning`.
+- **Evidence gate and margin shield** (`Runl.EvidenceGate`, `Runl.MarginShield`): exact multiplicative Herbster-Warmuth $k$-switching bound over `Rat`, logit margin argmax stability ($|\delta|_{\max} < \mu / 2$), and the composite theorem showing margin shielding tightens the base-floor exponent from $T - 1$ to $n_{\text{unshielded}} - 1$ (and exact zero regret when $n_{\text{unshielded}} = 0$).
+- **Linear continual learning** (`Runl.OrthogonalProjection`, `Runl.ContinualLearning`): exact zero forgetting across multi-task chains $T_1, \dots, T_K$, exact rational Cauchy-Schwarz, general step-size and parameter-free Novikoff mistake bounds, multi-epoch zero-mistake convergence (`runContinualEpochs_converges`), and a Bessel-inequality proof that fixed-dimension zero-forgetting freezes completely at $|Q| = d$.
+- **Dynamic skill spawning** (`Runl.DynamicSkillPool`): growing-pool Fixed-Share retention bound $w_0[j](1-\beta)^s(1-\alpha)^t L_{\text{tr}}(j) \le M_{\text{tr}}$ and post-birth retention (`spawned_skill_post_birth_retention`) for newly added skills.
+- **Provenance, episodic memory, and transactional commits** (`Runl.Provenance`, `Runl.MistakeCache`, `Runl.TransactionalCommit`): 2-trace external-projection noninterference, bounded mistake-gated cache invariants, dynamic-footprint certificate reuse ($D = R \cup (\text{Post} \setminus W)$), exact in-place undo logs (`undo ∘ apply = id`), and telescoping canary budgets.
+- **Native Lean verifier** (`runl-verify`): checks exact-rational JSON traces for `verify_fixed_share`, `verify_receipt_chain`, `verify_dynamic_pool`, and `verify_continual_learning`.
 
-Read the full plain-English theorem guide in **[docs/THEOREMS.md](docs/THEOREMS.md)**.
-
----
-
-## Empirical Highlights & Key Learnings
-
-Benchmarks across **3.3M+ tokens** (`Qwen2.5-1.5B`, `Qwen2.5-7B`, and `Meta-Llama-3.1-8B` across **5 post-cutoff 2025/2026 repositories** at `W = 4,096`), **2,000 unseen greedy completions**, **500 Do-No-Harm controls**, and **4-bit NF4 quantized backbones** show:
-
-- **4-bit NF4 ROM + FP32 `runl` RAM beats frozen full-precision 7B BF16:** On `Qwen2.5-7B-Instruct` (`W = 4,096`), immutable 4-bit NF4 + FP32 `runl` beat frozen 7B BF16 on **2/2** post-cutoff repos (`2.094` vs. `2.114` on `MiroFish`; `4.750` vs. `4.770` on `graphify`) at **36.5% weight VRAM** (`5.3 GB` vs. `14.6 GB`), zero 4-bit backprop, and zero KV-cache invalidation.
-- **4.5×–6.7× faster and 48–62% less VRAM than backbone Online-LoRA** (scaling `4.47× → 5.33× → 6.66×` from `1.5B → 7B → 8B`), with **18/18** model×stream 95% CIs strictly below zero and `runl` (`+recalib` head) hitting **`-1.62%` to `-2.72%`** on `7B` while skipping **37–54%** of confident tokens.
-- **KL-anchored Slow Skills + 100% Do-No-Harm (`v3`):** `consolidate_slow_skill(kl_beta=1.0)` + `canary_passes_ladder(z=2.5)` passed **5/5** repos (`-0.74%` to `-3.58%` unseen test PPL, `5/5` unseen Top-1 accuracy gains, `5/5` 32-token Edit Similarity gains `+0.29 pp`, neutral First-Line EM `+0.05 pp`) with **`500/500` (`100.0%`) bit-exact** preservation on general prompts via `activation_deadzone=0.10`.
-- **Adversarially hardened safety envelope:** Shut down a sleeper-agent poisoned adapter (`w_adapt = 0.9986`) in **1 unshielded token** (`+6.7` vs. `+9,249` raw nats), held `10^22+` sign-flip explosions to **`+0.03%`**, matched float64 to compiled Lean `runl-verify` within **`2.22e-16`**, and blocked **`10/10`** malicious verifier payloads fail-closed.
-
-See complete tables, negative findings (Bayes label-selection bias from hard target-surprise gating, `W = 16,384` limits), and full methodology in **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**, and the six architectures enabled by these primitives in **[docs/ARCHITECTURES.md](docs/ARCHITECTURES.md)**.
+See [docs/THEOREMS.md](docs/THEOREMS.md) for the plain-English walkthrough of every theorem.
 
 ---
 
-## Honest Scope & Limitations
+## Empirical Summary
 
-Formal verification is only useful when its trust boundary is stated plainly. **What Lean proves** are exact algebraic and state-machine invariants of the `runl` kernel given oracle inputs (tags, likelihoods, logits/margins, and verifier/canary verdicts). **What Lean cannot prove statically:**
+We evaluated `runl` across 3.3M+ tokens on five post-cutoff repositories (created late 2025 through mid-2026) at `W = 4,096` using `Qwen2.5-1.5B-Instruct`, `Qwen2.5-7B-Instruct`, and `Meta-Llama-3.1-8B-Instruct`, along with 2,000 unseen greedy code completions, 500 general Do-No-Harm prompts, and a 2×2 BF16/NF4 quantization crossover matrix:
 
-1. **Provenance tag honesty:** Tagging `External` vs. `Generated` sits outside the kernel. Copy-pasting model text back as user input or echoing it through a tool launders `Generated` into `External`.
-2. **Indirect conditioning in live generation:** Model-generated tokens remain in the prompt context and can still influence how the frozen model scores future external tokens.
-3. **Linear / frozen-feature scope for continual learning:** Exact zero-forgetting proofs cover frozen-backbone linear readouts over $\mathrm{span}(Q)$ (prior training inputs and their linear span), not arbitrary held-out test points outside $\mathrm{span}(Q)$ or deep nonlinear representation drift.
-4. **Floating-point numerics & rational growth:** Lean reasons over exact rationals (`Rat`), while GPU inference runs in FP32/BF16. Exact rational Fixed-Share denominators grow across long streams; production deployments should periodically re-quantize or audit checkpoint windows.
-5. **Canary overfitting & cache-only retraction:** Repeatedly checking commits against one fixed finite canary set can overfit the canary (reusable holdout). Likewise, purging a segment from a bounded cache cannot resurrect entries that segment previously evicted (proved explicitly by `bounded_purge_not_counterfactual_unlearning`); use checkpoint replay when exact counterfactual unlearning is required.
-6. **Exogenous gating & frozen gate during generation:** Online gradient selection must stay exogenous to the target label (gate on **input-only** frozen-base margin `margin_base(h) ≤ τ`, never hard-thresholding target loss `L_base(h, y) > τ`, which introduces label-selection bias). In addition, during free-running generation there are no revealed ground-truth labels to update Fixed-Share weights; initialize unproven adapters at conservative weights (e.g., `w ≤ 0.05`) or enforce a base-support trust region during decoding until external evidence is observed.
+- **Speed and memory vs. backbone Online-LoRA:** Because adaptation sits after the frozen backbone (no backbone backprop and no KV-cache invalidation), `runl` runs `4.47×` faster at 1.5B, `5.33×` faster at 7B, and `6.66×` faster at 8B, while using 48–62% less peak VRAM.
+- **4-bit NF4 crossover at 7B:** On `Qwen2.5-7B-Instruct` (`W = 4,096`), immutable 4-bit NF4 weights paired with an FP32 `runl` sidecar beat frozen full-precision 7B BF16 perplexity on both tested codebases (`2.094` vs. `2.114` on `MiroFish`; `4.750` vs. `4.770` on `graphify`) at 36.5% of BF16 weight VRAM (`5.3 GB` vs. `14.6 GB`).
+- **Online perplexity and selective shielding:** All 18 model-by-stream runs at `W = 4,096` produced strictly negative 95% bootstrap CIs. Adding the zero-init recalibration head pushed 7B gains to `-1.62%` through `-2.72%` while skipping 37–54% of confident tokens.
+- **Slow-skill consolidation and downstream decoding:** KL-anchored consolidation (`kl_beta=1.0`) with canary early stopping passed the Ladder statistical gate on 5/5 repositories (`-0.74%` to `-3.58%` unseen test perplexity), improved unseen top-1 accuracy and 32-token edit similarity (`+0.29 pp`) on all 5 repositories, held first-line exact match neutral (`+0.05 pp`, `p = 1.0`), and kept `500/500` (`100.0%`) general prompts bit-exact when `activation_deadzone=0.10` is enabled.
+- **Adversarial checks:** Fixed-Share shut down a sleeper-agent poisoned adapter (`w_adapt = 0.9986`) within 1 unshielded token, held a `10^22+` sign-flip adapter to `+0.03%`, matched float64 to `runl-verify` within `2.22e-16`, and rejected `10/10` malformed verifier payloads.
+
+Full tables, negative findings (including why hard target-surprise gating fails via Bayes label-selection bias, and how gains taper at `W = 16,384`), and methodology live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Downstream serving and continual-learning designs enabled by these primitives are in [docs/ARCHITECTURES.md](docs/ARCHITECTURES.md).
+
+---
+
+## Scope and Limitations
+
+Formal verification is only useful when its trust boundary is explicit. Lean proves exact algebraic and state-machine invariants of the `runl` kernel given oracle inputs (provenance tags, likelihoods, margins, and canary verdicts). It does not statically guarantee:
+
+1. **Provenance tag honesty:** Tagging `External` vs. `Generated` sits outside the kernel. Pasting model output back as user input or echoing it through a tool launders generated text into external evidence.
+2. **Indirect conditioning during generation:** Model-generated tokens remain in the prompt context and still affect how the frozen model scores later external tokens.
+3. **Readout ceiling and long-context tapering:** A post-backbone sidecar refines the final distribution without altering intermediate attention layers. At `W = 16,384`, pure online perplexity gains shrink to `-0.01%` to `-0.20%`; `runl` complements rather than replaces long context.
+4. **Linear / frozen-feature continual learning scope:** Exact zero-forgetting proofs cover frozen-backbone linear readouts over $\mathrm{span}(Q)$, not arbitrary unseen inputs outside $\mathrm{span}(Q)$ or deep representation drift.
+5. **Floating-point numerics and rational growth:** Lean reasons over exact `Rat`, while GPU inference runs in FP32/BF16. Use `FixedShareEvidenceGate.requantize_checkpoint()` across long streams to keep `runl-verify` audit windows fast and bounded.
+6. **Canary overfitting and cache-only retraction:** Repeatedly querying one small fixed canary set can overfit it (use `TransactionalLearner.canary_passes_ladder()`). Purging a segment from a bounded cache cannot resurrect entries that segment previously evicted (`bounded_purge_not_counterfactual_unlearning`); use checkpoint replay for exact counterfactual unlearning.
+7. **Exogenous gating and frozen gate during decoding:** Online updates must gate strictly on input-only frozen-base margin (`margin_base(h) <= tau_conf`), never hard-thresholded target loss (`base_loss(h, y) > tau_surp`). During free-running generation there are no revealed labels to update gate weights, so start unproven adapters at conservative weights (`conservative_base_prior`) and use `activation_deadzone` for greedy decoding.
 
 ---
 
@@ -188,23 +194,24 @@ runl/
 ├── LICENSE
 ├── pyproject.toml
 ├── docs/
-│   ├── THEOREMS.md              # Plain-English guide to every Lean 4 theorem
+│   ├── THEOREMS.md              # Walkthrough of all Lean 4 proofs and anti-vacuity checks
 │   ├── SDK_GUIDE.md             # Python & PyTorch developer guide
-│   ├── BENCHMARKS.md            # Empirical results, negative findings & open runs
-│   └── ARCHITECTURES.md         # Novel serving & continual-learning architectures enabled
+│   ├── BENCHMARKS.md            # Empirical results, negative findings & adversarial tests
+│   ├── ARCHITECTURES.md         # Serving & continual-learning architectures enabled
+│   └── badges/                  # Self-hosted status badges
 ├── lean/
 │   ├── lakefile.toml            # Zero-Mathlib Lean 4.36.0 project (`Runl`, `runl-verify`)
 │   ├── lean-toolchain
-│   ├── Main.lean                # Native JSON verifier CLI (`runl-verify`)
+│   ├── Main.lean                # Tail-recursive O(E*T) JSON verifier CLI (`runl-verify`)
 │   ├── Runl.lean                # Root library module
 │   └── Runl/
 │       ├── RatExtras.lean       # Exact rational sum/product/power helpers
-│       ├── EvidenceGate.lean    # BMA telescoping & Herbster–Warmuth Fixed-Share
+│       ├── EvidenceGate.lean    # BMA telescoping & Herbster-Warmuth Fixed-Share
 │       ├── MarginShield.lean    # Logit margin stability & composite shielded floor
 │       ├── Provenance.lean      # 2-trace noninterference & causal prefix invariance
 │       ├── MistakeCache.lean    # Bounded mistake-gated memory & retraction
-│       ├── TransactionalCommit.lean  # Branching DSL, D=R∪(Post\W), undo logs, canary ledger
-│       ├── OrthogonalProjection.lean # Gram–Schmidt, Pythagoras, Bessel dimension bound
+│       ├── TransactionalCommit.lean  # Branching DSL, D=R U (Post \ W), undo logs, canary ledger
+│       ├── OrthogonalProjection.lean # Gram-Schmidt, Pythagoras, Bessel dimension bound
 │       ├── ContinualLearning.lean    # Continual Novikoff, multi-task chain, full-rank wall
 │       ├── DynamicSkillPool.lean     # Growing-pool Fixed-Share skill spawning
 │       ├── AntiVacuity.lean     # Concrete satisfiability witnesses & negative mutations
@@ -212,24 +219,24 @@ runl/
 ├── python/runl/
 │   ├── __init__.py
 │   ├── types.py                 # Exact `Fraction` codecs & core dataclasses
-│   ├── evidence_gate.py         # `FixedShareEvidenceGate`
+│   ├── evidence_gate.py         # `FixedShareEvidenceGate` (+ conservative prior & requantize)
 │   ├── margin_shield.py         # `LogitMarginShield`
 │   ├── mistake_cache.py         # `MistakeGatedEditMemory`
-│   ├── transactional.py         # `TrackedStore` & `TransactionalLearner`
+│   ├── transactional.py         # `TrackedStore` & `TransactionalLearner` (+ Ladder gate)
 │   ├── continual.py             # `OrthogonalContinualLearner` & `DynamicSkillPool`
-│   ├── torch_adapter.py         # Optional PyTorch `SurpriseGatedLadderAdapter`
+│   ├── torch_adapter.py         # Optional PyTorch `MarginGatedLadderAdapter` & utilities
 │   └── lean_bridge.py           # Subprocess bridge to compiled `runl-verify` binary
 └── tests/
-    └── test_runl_conformance.py # Cross-language Python ↔ Lean conformance & PyTorch tests
+    └── test_runl_conformance.py # Cross-language Python <-> Lean conformance & PyTorch tests
 ```
 
 ---
 
-## Documentation & Contributing
+## Documentation and Contributing
 
-- **[docs/THEOREMS.md](docs/THEOREMS.md)** — Detailed walkthrough of all Lean 4 proofs and anti-vacuity checks
-- **[docs/SDK_GUIDE.md](docs/SDK_GUIDE.md)** — Practical API guide for Python and PyTorch users
-- **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** — Verified empirical results, negative findings, and open benchmarks
-- **[docs/ARCHITECTURES.md](docs/ARCHITECTURES.md)** — Novel model and serving architectures enabled by `runl`
-- **[CONTRIBUTING.md](CONTRIBUTING.md)** — Proof hygiene rules, testing workflow, and PR checklist
-- **[LICENSE](LICENSE)** — MIT License
+- [docs/THEOREMS.md](docs/THEOREMS.md) — Walkthrough of the Lean 4 proofs and anti-vacuity checks
+- [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) — Python and PyTorch usage guide
+- [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — Verified empirical results, negative findings, and adversarial tests
+- [docs/ARCHITECTURES.md](docs/ARCHITECTURES.md) — Model and serving architectures enabled by `runl`
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Proof hygiene rules, testing workflow, and PR checklist
+- [LICENSE](LICENSE) — MIT License

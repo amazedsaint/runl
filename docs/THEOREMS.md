@@ -77,7 +77,7 @@ When fixed-dimension capacity saturates ($|Q| = d$), callers can transition to `
 
 ---
 
-## 8. Anti-Vacuity & Axiom Audit (`Runl.AntiVacuity`, `Runl.Audit`)
+## 8. Anti-Vacuity, Verifier Equivalence & Axiom Audit (`Runl.AntiVacuity`, `Runl.Audit`, `Main.lean`)
 
 Core theorems are paired with concrete satisfiability witnesses (including Fixed-Share switching, logit margin stability, branching certificate reuse, and 2-task continual learning on $\mathbb{Q}^2$) plus 4 negative mutation theorems proving that removing a guard breaks the corresponding property:
 
@@ -85,6 +85,8 @@ Core theorems are paired with concrete satisfiability witnesses (including Fixed
 - `margin_violation_flips_argmax`
 - `missing_post_minus_w_breaks_transfer`
 - `bounded_purge_not_counterfactual_unlearning`
+
+In `lean/Main.lean`, the executable verifier `runl-verify` replaces unmemoized function-closure iteration with strict tail-recursive `Array Rat` state (`fixedShareStepArr`, `shieldedCumLikelihoodArr`) and proves extensional equivalence to the kernel specification (`fixedShareStepArr_eq`, `shieldedCumLikelihoodArr_eq`), keeping verification `O(E · T)` in time and `O(1)` in stack depth while checking post-birth dynamic-pool retention and step-by-step continual orthogonality.
 
 To reproduce the complete build and axiom audit:
 

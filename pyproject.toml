@@ -17,7 +17,7 @@ Repository = "https://github.com/amazedsaint/runl"
 
 [project.optional-dependencies]
 torch = ["torch>=2.0", "numpy>=1.24"]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "hypothesis>=6.0"]
 
 [tool.setuptools.packages.find]
 where = ["python"]

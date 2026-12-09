@@ -473,7 +473,8 @@ def test_torch_surprise_gated_ladder_adapter_hardened() -> None:
     adapted_logits = head(adapter.refine_hidden(h_last, h_mid))
     targets = torch.randint(0, V, (2, 4))
     gen_mask = torch.zeros((2, 4), dtype=torch.bool)
-    loss, n_admit = adapter.surprise_gated_loss(base_logits, adapted_logits, targets, gen_mask)
+    with pytest.warns(UserWarning, match="label-selection bias"):
+        loss, n_admit = adapter.surprise_gated_loss(base_logits, adapted_logits, targets, gen_mask)
     assert n_admit == 0 and float(loss.item()) == 0.0 and torch.isfinite(loss)
 
     # 3. Shield fails closed to base_logits when adapted_logits contain NaN/inf
