@@ -1,0 +1,712 @@
+\documentclass[10pt]{article}
+
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,linkcolor=NavyBlue,citecolor=TealGreen,urlcolor=NavyBlue]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\makeatletter
+\renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}
+\makeatother
+
+\definecolor{NavyBlue}{HTML}{1B365D}
+\definecolor{TealGreen}{HTML}{0A6B52}
+\definecolor{SoftRule}{HTML}{CBD5E1}
+\definecolor{MutedGray}{HTML}{4A5568}
+
+% Theorem environments (independent counters for clean consecutive numbering)
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{lemma}{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+% Handy macros
+\newcommand{\runl}{\texttt{runl}}
+\newcommand{\runlverify}{\texttt{runl-verify}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Dkl}{D_{\mathrm{KL}}}
+\newcommand{\projOrth}{\mathrm{projOrth}}
+\newcommand{\InSpan}{\mathrm{span}}
+\newcommand{\ub}{\_\allowbreak}
+\newcommand{\code}[1]{{\normalfont\ttfamily\footnotesize #1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\setlength{\parskip}{0.40em}
+\setlength{\parindent}{0pt}
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=2pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=2pt,topsep=2pt}
+\emergencystretch=1.5em
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+% Title Header
+% ---------------------------------------------------------------------------
+\begin{center}
+  {\color{NavyBlue}\rule{\linewidth}{1.6pt}}\\[0.75em]
+  {\LARGE\bfseries \runl{}: Machine-Checked Safety Envelopes for\\[0.18em]
+  Runtime Adaptation of Frozen Language Models}\\[0.65em]
+  {\color{SoftRule}\rule{\linewidth}{0.8pt}}\\[0.85em]
+  {\large\bfseries Anoop M}\\[0.25em]
+  {\small\color{MutedGray}
+    Independent Researcher\\
+    \href{mailto:amazedsaint@gmail.com}{\texttt{amazedsaint@gmail.com}}
+    \;\;$\cdot$\;\;
+    X: \href{https://x.com/amazedsaint}{\texttt{@amazedsaint}}
+    \;\;$\cdot$\;\;
+    Code \& Proofs: \href{https://github.com/amazedsaint/runl}{\texttt{github.com/amazedsaint/runl}}
+  }\\[0.5em]
+\end{center}
+
+% ---------------------------------------------------------------------------
+% Abstract
+% ---------------------------------------------------------------------------
+\begin{abstract}
+\noindent
+Online adaptation of pretrained language models is easy to make helpful on narrow benchmarks, but hard to make safe in deployment. Backpropagating through transformer layers invalidates key--value (KV) caches and inflates activation memory, while unchecked updates risk self-contamination on model-generated text, regressions on confident predictions, catastrophic forgetting, and adaptive overfitting to finite validation sets. We present \runl{}, a runtime adaptation architecture that leaves the pretrained backbone as immutable read-only memory (ROM) and places all plasticity in a lightweight FP32 post-backbone sidecar governed by a machine-checked safety kernel. The control kernel is formalized over exact rationals $\Q$ in Lean~4.36.0 (4,088 lines without Mathlib, 43 audited library theorems depending only on standard axioms) and compiled into a tail-recursive $O(ET)$ verifier (\runlverify{}) that certifies live gate traces and commit receipts. Combining Herbster--Warmuth Fixed-Share probability mixing with an input-only logit margin shield tightens the base-model regret exponent from $T-1$ to $n_u - 1$, where $n_u$ is the number of unshielded tokens; companion results mechanize two-trace provenance noninterference, bounded episodic caches (including a counterexample showing that in-place purge is not counterfactual unlearning), transactional undo logs and reuse guards, exact linear continual learning with a Bessel full-rank impossibility wall, and growing-pool skill spawning. Empirically, across 3.3M+ streaming tokens on five post-cutoff repositories and WikiText-103 (\code{Qwen2.5-1.5B}, \code{Qwen2.5-7B}, \code{Llama-3.1-8B}, $W=4{,}096$), \runl{} runs $4.47\times$--$6.66\times$ faster than backbone Online-LoRA with $48\%$--$62\%$ lower peak VRAM while reducing perplexity across all evaluated model--stream pairs (up to $-2.72\%$ on 7B with a recalibration head while early-exiting $36.5\%$--$53.7\%$ of tokens). On \code{Qwen2.5-7B}, pairing an immutable 4-bit NF4 backbone with an FP32 \runl{} sidecar recovers the quantization penalty and surpasses static full-precision BF16 on both tested post-cutoff codebases at $36.3\%$ of BF16 weight VRAM ($5.3$\,GB vs.\ $14.6$\,GB). On 2,000 unseen greedy code completions, KL-anchored slow skills transfer perplexity ($-0.74\%$ to $-3.58\%$) and top-1 accuracy while leaving greedy exact match unchanged ($p=1.0$) and preserving general prompts bit-for-bit once an activation deadzone is enabled. Finally, we document four negative empirical findings---most notably outcome-dependent selection bias when gating updates on target loss ($+3.4\%$ to $+32.1\%$ collapse)---that constrain how selective runtime adaptation should be built.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+% 1. Introduction
+% ---------------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+Deployed language models routinely encounter text that diverges from their pretraining distribution: newly created software repositories, private APIs, and domain-specific notation. Methods such as dynamic evaluation \citep{krause2018dynamic}, online LoRA \citep{hu2022lora}, and test-time training \citep{sun2020test,hardt2024test} show that a small number of gradient steps on streaming inputs can lower perplexity. Despite this, online weight updates remain rare in production serving because of two practical obstacles: systems overhead and unbounded failure modes.
+
+Updating backbone attention or feed-forward layers forces the runtime to retain intermediate activations for full-stack backpropagation and invalidates the prefix KV cache after every step. In multi-tenant or quantized deployments---where weights are stored in 4-bit formats such as NF4 \citep{dettmers2023qlora}---modifying backbone parameters breaks shared prefix caching and precludes low-cost adaptation.
+
+Even when compute is available, unchecked runtime learning fails in four repeatable ways: training on model-generated outputs reinforces drift and model collapse \citep{shumailov2024ai,alemohammad2024self}; dense updates can lower loss on rare tokens while flipping high-confidence syntax or factual predictions; updating one parameter vector across shifting domains causes catastrophic forgetting \citep{mccloskey1989catastrophic} and leaves no defense against corrupted or delayed-poison updates; and repeatedly selecting checkpoints against a small validation set overfits the holdout \citep{dwork2015reusable,blum2015ladder}.
+
+Rather than maximizing raw adaptation capacity, \runl{} treats bounded harm as the primary design constraint. We hold the pretrained transformer backbone fixed as immutable ROM (in BF16 or 4-bit NF4) and restrict all trainable parameters to a small FP32 post-backbone sidecar inspired by Ladder Side-Tuning \citep{sung2022lst}. As shown in Figure~\ref{fig:arch}, every token traverses the frozen backbone once to yield hidden activations $h_{\mathrm{mid}}, h_{\mathrm{last}}$ and base logits $z_{\mathrm{base}}$. Confident tokens with large top-1/top-2 base logit margin bypass the sidecar altogether and emit the frozen distribution bit-for-bit. Uncertain external tokens train the sidecar and are mixed with the base distribution via Herbster--Warmuth Fixed-Share \citep{herbster1998tracking}. Persistent skills are consolidated offline with forward-KL anchoring and promoted through a paired significance gate backed by exact undo logs.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+  \caption{\textbf{The \runl{} architecture and formal trust boundary.} The pretrained transformer trunk and \code{lm\_head} remain immutable ROM (BF16 or 4-bit NF4, preserving shared KV caches with zero backbone backpropagation). Plasticity resides in an FP32 post-backbone sidecar RAM with margin early-exit, KL-anchored consolidation, and a statistical canary gate. Control-plane invariants (Fixed-Share mixing, provenance quarantine, transactional commit engine) are proved over exact rationals $\Q$ in Lean~4 and independently checked on live traces by \runlverify{}.}
+  \label{fig:arch}
+\end{figure}
+
+Our work makes four contributions, keeping statically verified guarantees separate from empirical observations:
+\begin{enumerate}
+  \item \textbf{A standalone Lean~4 safety kernel and executable verifier (\S\ref{sec:kernel}, Appendix~\ref{app:kernel}).} We formalize 43 audited library theorems in Lean~4.36.0 (4,088 total Lean LOC, zero Mathlib dependencies, zero \code{sorry}, standard axioms only) covering Fixed-Share switching, margin-shielded base floors, two-trace provenance noninterference, bounded episodic caches (with a formal counterexample proving in-place purge $\neq$ counterfactual unlearning), transactional reuse guards and undo logs, exact rational linear continual learning with a Bessel full-rank impossibility proof, and dynamic skill spawning. A compiled tail-recursive $O(ET)$ verifier (\runlverify{}) checks exact-rational traces emitted by the Python SDK.
+  \item \textbf{A KV-preserving FP32 post-backbone sidecar (\S\ref{sec:arch}).} We implement \code{MarginGatedLadderAdapter}, combining parameter-free RMS-normed slow/fast hidden refinement, mid-layer taps, and a zero-initialized recalibration head with input-only margin early-exit, KL-anchored slow-skill consolidation, paired $z$-test canary gating, and an activation deadzone for bit-exact off-domain greedy decoding.
+  \item \textbf{Multi-family empirical evaluation and 4-bit quantization crossover (\S\ref{sec:experiments}).} Across 3.3M+ tokens on five post-cutoff repositories (created Nov 2025--May 2026) and WikiText-103, \runl{} is $4.47\times$--$6.66\times$ faster than backbone Online-LoRA at $48\%$--$62\%$ lower peak VRAM, reduces prequential perplexity on every evaluated model--stream pair at $W=4{,}096$, enables a 4-bit NF4 7B model with an FP32 sidecar to surpass static 7B BF16 on both tested post-cutoff codebases at $36.3\%$ of BF16 weight VRAM, and transfers perplexity to unseen files without altering off-domain greedy outputs.
+  \item \textbf{Four negative empirical findings (\S\ref{sec:negative}).} We isolate outcome-dependent selection bias in target-surprise gating ($+3.4\%$ to $+32.1\%$ collapse), a support-masking trap during likelihood evaluation, long-context tapering at $W=16{,}384$, and a double-RMSNorm readout pitfall in HuggingFace causal LMs.
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+% 2. Setting, Threat Model, and Explicit Trust Boundary
+% ---------------------------------------------------------------------------
+\section{Setting, Threat Model, and Explicit Trust Boundary}
+\label{sec:setting}
+
+\paragraph{Streaming protocol.}
+Let a frozen autoregressive model $\theta_{\mathrm{base}}$ process a token stream $(x_1, \dots, x_T)$ scored in contiguous chunks of window size $W$. Each event carries a provenance tag $\rho_t \in \{\mathrm{External}, \mathrm{Generated}\}$ separating exogenous observations (user prompts, repository files, compiler diagnostics, tool outputs) from tokens generated by the model. Under prequential evaluation, the predictor outputs $p_t(\cdot \mid x_{<t})$ and incurs log-loss $-\ln p_t(x_t \mid x_{<t})$ before any gradient or gate update from $x_t$ (or its chunk) touches adaptive parameters.
+
+\paragraph{Threat model and notion of harm.}
+We guard against three operational failure modes: (i) arbitrary adapter corruption, including gradient explosions, sign-flipped updates, or delayed ``sleeper'' adapters that perform well before emitting extreme losses; (ii) self-contamination, where model-generated tokens enter parameter or gate updates; and (iii) holdout drift, where repeated trials overfit a small validation set. We measure harm relative to the frozen base expert $e_{\mathrm{base}}$ by cumulative excess negative log-likelihood $\sum_{t=1}^T \big(-\ln p_t^{\mathrm{mix}}(x_t) + \ln p_t^{\mathrm{base}}(x_t)\big)$ on external streams and by prediction flips on confident tokens or off-domain greedy rollouts.
+
+\paragraph{Trust boundary.}
+Formal proofs in machine learning are easily overstated if their scope is blurred. Lean~4 does \emph{not} verify CUDA kernels, PyTorch autograd, or nonlinear neural generalization. Instead, \runl{} verifies an exact-rational control kernel and checks runtime certificates emitted by an empirical FP32 sidecar. Table~\ref{tab:trust} records what is statically proved, what is checked at runtime by \runlverify{}, and what remains empirical or assumed at the boundary.
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Explicit trust boundary of \runl{}.} Every claim is classified as statically proved in Lean~4 over $\Q$, independently checked on live traces by \runlverify{}, or empirically tested / assumed outside the kernel.}
+  \label{tab:trust}
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}L{0.29\linewidth}L{0.33\linewidth}L{0.33\linewidth}@{}}
+    \toprule
+    \textbf{Statically Proved (Lean~4, $\Q$)} & \textbf{Runtime-Checked (\runlverify{})} & \textbf{Empirical / Assumed at Boundary} \\
+    \midrule
+    Fixed-Share $k$-switch \& base-floor bounds; shielded base-floor exponent $T{-}1 \to n_u{-}1$ ($n_u$: unshielded tokens). & Exact rational simplex membership and base-floor inequality on logged window traces (\code{verify\ub fixed\ub share}). & Accurate \code{External}/\code{Generated} provenance tagging by the host application. \\
+    \addlinespace[3pt]
+    2-trace external-projection noninterference; argmax stability under $\|\delta\|_\infty < \mu/2$. & Dynamic pool retention and post-birth bounds across spawns (\code{verify\ub dynamic\ub pool}). & Float64 gate trace vs.\ exact $\Q$ (max diff $2.22\times 10^{-16}$ on 32-token sleeper window); FP32/BF16 GPU numerics. \\
+    \addlinespace[3pt]
+    Transactional reuse guard $D=R\cup(\mathrm{Post}\setminus W)$, undo exactness ($\mathrm{undo}\circ\mathrm{apply}=\mathrm{id}$), canary telescoping. & Pre-state-bound receipt chain replay and cumulative canary budget (\code{verify\ub receipt\ub chain}). & Nonlinear FP32 sidecar generalization and finite-sample paired $z$-test ($z=2.5$) canary gating. \\
+    \addlinespace[3pt]
+    Exact linear zero forgetting on $\InSpan(Q)$, Novikoff convergence, Bessel full-rank wall ($|Q|=d$). & Step-by-step Gram--Schmidt orthogonality and zero-forgetting replay (\code{verify\ub continual\ub learning}). & Indirect context conditioning from prior generated tokens remaining in the prompt window. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ---------------------------------------------------------------------------
+% 3. The Machine-Checked Safety Kernel
+% ---------------------------------------------------------------------------
+\section{The Machine-Checked Safety Kernel (\texttt{lean/Runl/})}
+\label{sec:kernel}
+
+The control kernel is written in Lean~4.36.0 \citep{demoura2021lean4} using only core \code{Std}, with no Mathlib dependency (4,088 total Lean LOC: 3,625 LOC across 11 files in \code{lean/Runl/} including \code{Audit.lean}, 453 LOC in \code{lean/Main.lean}, and 10 LOC in \code{lean/Runl.lean}). All numeric quantities are exact rationals $\Q$ (\code{Rat}), with rational powers obeying $0^0 = 1$. Formulating log-loss bounds as exact multiplicative likelihood inequalities avoids floating-point rounding and transcendental axioms; taking $-\ln$ recovers standard nats-of-regret bounds whenever likelihoods and initial weights are positive. Running \code{lake env lean Runl/Audit.lean} prints the axiom dependencies of all 43 library theorems in \code{Runl/}, confirming only standard Lean axioms (\code{propext}, \code{Classical.choice}, \code{Quot.sound}) with no \code{sorry} and no \code{native\_decide}.
+
+\subsection{Fixed-Share Mixing and Margin-Shielded Base Floor}
+
+Let $E \ge 1$ be the number of experts, with $e_{\mathrm{base}} \in \{0, \dots, E-1\}$ denoting the frozen backbone, and let $\Delta_E(\Q) = \{w \in \Q^E : \forall e,\, w(e) \ge 0,\; \sum_e w(e) = 1\}$. Given positive likelihoods $p_t \in \Q_{>0}^E$ and switching rate $\alpha \in [0, 1] \cap \Q$, the mixture likelihood and Herbster--Warmuth Fixed-Share update \citep{herbster1998tracking} are
+\begin{equation}
+  m_t = \sum_{e=0}^{E-1} w_t(e)\, p_t(e), \qquad
+  w_{t+1}(e) = (1 - \alpha)\,\frac{w_t(e)\,p_t(e)}{m_t} + \frac{\alpha}{E}.
+  \label{eq:fixed_share}
+\end{equation}
+Let $M_T = \prod_{t=0}^{T-1} m_t$ denote the cumulative mixture likelihood over $T \ge 1$ steps, and for any expert sequence $(e_0, \dots, e_{T-1})$ with $k = \sum_{t=1}^{T-1}\mathbf{1}[e_t \neq e_{t-1}]$ switches, define $L_T(e_{0:T-1}) = \prod_{t=0}^{T-1} p_t(e_t)$.
+
+\begin{theorem}[Exact Rational Fixed-Share Switching and Base Floor; \code{fixed\ub share\ub k\ub switch\ub bound}, \code{fixed\ub share\ub base\ub floor}]
+\label{thm:fixed_share}
+For any $E \ge 1$, $\alpha \in [0, 1] \cap \Q$, initial weights $w_0 \in \Delta_E(\Q)$, positive likelihoods $p_0, \dots, p_{T-1} \in \Q_{>0}^E$ ($T \ge 1$), and expert schedule $(e_0, \dots, e_{T-1})$ with $k$ switches, every iterate satisfies $w_t \in \Delta_E(\Q)$ and
+\begin{equation}
+  w_0(e_0)\,(1 - \alpha)^{T - 1 - k}\left(\frac{\alpha}{E}\right)^k L_T(e_{0:T-1}) \;\le\; M_T.
+  \label{eq:k_switch}
+\end{equation}
+Setting $k=0$ and $e_t \equiv e_{\mathrm{base}}$ yields the base-model floor:
+\begin{equation}
+  w_0(e_{\mathrm{base}})\,(1 - \alpha)^{T - 1} L_T(e_{\mathrm{base}}) \;\le\; M_T.
+  \label{eq:base_floor}
+\end{equation}
+\end{theorem}
+
+When $w_0(e_{\mathrm{base}}) > 0$ and $\alpha < 1$ (for $T > 1$), taking $-\ln$ of \eqref{eq:base_floor} bounds cumulative excess loss above the frozen base by $\ln(1/w_0(e_{\mathrm{base}})) + (T-1)\ln\frac{1}{1-\alpha} \approx \ln(1/w_0(e_{\mathrm{base}})) + \alpha(T-1)$ nats, independent of how poorly any adapted expert behaves. That bound still accrues an $\approx \alpha T$ switching tax on easy tokens where the base model is already confident. To remove exposure on confident tokens, we pair Fixed-Share with a causal bypass shield.
+
+\begin{definition}[Shielded Fixed-Share Process]
+A \emph{shielded step} is a pair $(s_t, p_t) \in \{\mathrm{true}, \mathrm{false}\} \times \Q_{>0}^E$, where $s_t$ is determined from frozen-backbone input features before $x_t$ is observed. When $s_t = \mathrm{true}$, the system emits $p_t(e_{\mathrm{base}})$ directly and holds $w_{t+1} = w_t$; when $s_t = \mathrm{false}$, it emits $m_t = \sum_e w_t(e)p_t(e)$ and updates $w_{t+1}$ via \eqref{eq:fixed_share}. Let $M_T^{\mathrm{sh}}$ be the resulting cumulative likelihood and $n_u = \sum_{t=0}^{T-1} \mathbf{1}[\neg s_t]$ the count of unshielded steps.
+\end{definition}
+
+\begin{corollary}[Shielded Base Floor; \code{shielded\ub all\ub zero\ub regret}, \code{shielded\ub fixed\ub share\ub base\ub floor}]
+\label{cor:shielded_floor}
+Under the hypotheses of Theorem~\ref{thm:fixed_share} on any shielded stream of length $T$, if $n_u = 0$ then $M_T^{\mathrm{sh}} = L_T(e_{\mathrm{base}})$ identically. If $n_u \ge 1$, then
+\begin{equation}
+  w_0(e_{\mathrm{base}})\,(1 - \alpha)^{n_u - 1}\, L_T(e_{\mathrm{base}}) \;\le\; M_T^{\mathrm{sh}}.
+  \label{eq:shielded_floor}
+\end{equation}
+\end{corollary}
+
+\begin{proof}[Proof sketch]
+Let $S = \{t : s_t = \mathrm{true}\}$ and $U = \{t : s_t = \mathrm{false}\}$ with $|U| = n_u$. Since $w_t$ is unchanged on $S$, the gate trajectory on $U$ matches unshielded Fixed-Share on $(p_t)_{t \in U}$, giving $M_T^{\mathrm{sh}} = \big(\prod_{t \in S} p_t(e_{\mathrm{base}})\big)\cdot M_{|U|}((p_t)_{t\in U})$. If $n_u = 0$, the second factor is $1$. If $n_u \ge 1$, applying \eqref{eq:base_floor} to the length-$n_u$ subsequence and multiplying by $\prod_{t \in S} p_t(e_{\mathrm{base}}) > 0$ yields \eqref{eq:shielded_floor}.
+\end{proof}
+
+We also mechanize a standalone logit perturbation lemma (\code{argmax\ub stable\ub under\ub margin}): if logits $z \in \Q^V$ satisfy $\min_{j \neq i^*}(z_{i^*} - z_j) \ge \mu > 0$, then any perturbation $\delta \in \Q^V$ with $\|\delta\|_\infty < \mu/2$ preserves $i^*$ as the unique argmax of $z + \delta$. At runtime, our PyTorch sidecar does not enforce a hard norm bound on $\|\delta\|_\infty$; instead, it enforces zero argmax perturbation on high-margin tokens by physical bypass ($s_t = \mathrm{true}$), directly realizing Corollary~\ref{cor:shielded_floor}.
+
+\subsection{Companion Kernel Families and Exact-Rational Verifier}
+
+Table~\ref{tab:kernel_summary} summarizes the remaining kernel families mechanized in \code{lean/Runl/}; full formal statements, anti-vacuity mutation counterexamples, and the codebase inventory appear in Appendices~\ref{app:kernel}--\ref{app:audit}.
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Machine-checked Lean~4 kernel families (\code{lean/Runl/}, 43 audited library theorems).} Asterisks ($*$) mark composite or negative counterexample results beyond standard textbook statements.}
+  \label{tab:kernel_summary}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}L{0.21\linewidth}L{0.31\linewidth}L{0.44\linewidth}@{}}
+    \toprule
+    \textbf{Module (LOC)} & \textbf{Headline Theorems} & \textbf{Formal Invariant} \\
+    \midrule
+    \code{EvidenceGate} (363) & \code{fixed\ub share\ub k\ub switch\ub bound}, \code{fixed\ub share\ub base\ub floor} & Exact $\Q$ Herbster--Warmuth $k$-switch bound and base-model floor. \\
+    \code{MarginShield} (204) & \code{argmax\ub stable\ub under\ub margin}, \code{shielded\ub fixed\ub share\ub base\ub floor}$^*$ & Logit argmax stability ($\|\delta\|_\infty < \mu/2$) and compressed shielded exponent $T{-}1 \to n_u{-}1$ (zero regret at $n_u{=}0$). \\
+    \code{Provenance} (149) & \code{external\ub projection\ub noninterference}, \code{unguarded\ub generated\ub breaks\ub invariance}$^*$ & Two-trace hyperproperty: inserting or mutating \code{Generated} events leaves gate and parameters identical. \\
+    \code{MistakeCache} (185) & \code{reachable\ub preserves\ub capacity}, \code{replayLog\ub no\ub segment}, \code{bounded\ub purge\ub not\ub counterfactual\ub unlearning}$^*$ & Capacity bound $B$, segment purge, checkpoint replay, and counterexample proving in-place purge $\neq$ counterfactual unlearning. \\
+    \code{TransactionalCommit} (438) & \code{certificate\ub reuse\ub sound}, \code{applyUndoLog\ub applyWithUndo\ub eq\ub id}, \code{reachable\ub receipt\ub chain\ub and\ub canary\ub budget} & Branching KV DSL reuse guard $D = R \cup (\mathrm{Post}\setminus W)$, exact in-place undo, and telescoping canary budget accounting. \\
+    \code{OrthogonalProjection} (543) \& \code{ContinualLearning} (667) & \code{continual\ub zero\ub forgetting}, \code{interference\ub cancelling\ub continual\ub novikoff}, \code{runContinualEpochs\ub converges}, \code{full\ub rank\ub continual\ub impossibility}$^*$ & Exact $\Q^d$ Gram--Schmidt zero forgetting across multi-task chains, finite-epoch convergence, and Mathlib-free Bessel proof that $|Q|=d$ freezes any zero-forgetting learner. \\
+    \code{DynamicSkillPool} (518) & \code{dynamic\ub pool\ub retention\ub bound}, \code{spawned\ub skill\ub post\ub birth\ub retention}$^*$ & Growing simplex ($w_{\mathrm{new}}=\beta$): retains $w_0[j](1-\beta)^s(1-\alpha)^t L(j) \le M_{\mathrm{tr}}$ and post-birth floor for every spawned skill. \\
+    \code{AntiVacuity} (237) \& \code{Main.lean} (453) & Four negative mutation theorems + \code{fixedShareStepArr\ub eq}, \code{shieldedCumLikelihoodArr\ub eq} & Confirms removing any guard breaks its theorem; compiles tail-recursive $O(ET)$ \runlverify{} proved extensionally equal to specs. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Executable $O(ET)$ verifier and bounded-denominator checkpointing.}
+Executing naive \code{Fin E -> Rat} closures causes exponential $O((E+1)^T)$ re-evaluation. In \code{lean/Main.lean}, we implement tail-recursive \code{Array Rat} evaluators (\code{fixedShareStepArr}, \code{shieldedCumLikelihoodArr}) and prove extensional equivalence to the kernel specifications (\code{fixedShareStepArr\ub eq}, \code{shieldedCumLikelihoodArr\ub eq}), achieving $O(ET)$ runtime and $O(1)$ stack depth in \runlverify{}. (These two array-equivalence lemmas live in \code{Main.lean} and are checked by \code{lake build}, separate from the 43 library theorems audited by \code{Audit.lean}.) On long streams, exact rational denominators grow multiplicatively with $T$. To bound audit-window bitwidths without weakening the base floor, \code{FixedShareEvidenceGate.requantize\ub checkpoint} floors non-base weights onto a fixed grid $D \ge E$:
+\begin{equation}
+  \tilde{w}_i = \frac{\lfloor w_i D \rfloor}{D} \;\;(i \neq b), \qquad
+  \tilde{w}_b = 1 - \sum_{i \neq b} \tilde{w}_i.
+  \label{eq:requantize}
+\end{equation}
+This preserves exact simplex membership, caps every reduced denominator at $D$, and guarantees base-weight non-degradation $0 \le \tilde{w}_b - w_b \le (E-1)/D$ (strict inequality for $E \ge 2$). Note the deliberate asymmetry: floor-rounding protects the frozen base expert $b$ while reducing each non-base expert's starting weight for the next audit window by at most $1/D$.
+
+% ---------------------------------------------------------------------------
+% 4. Post-Backbone Sidecar Architecture
+% ---------------------------------------------------------------------------
+\section{Post-Backbone Sidecar Architecture (\texttt{MarginGatedLadderAdapter})}
+\label{sec:arch}
+
+We instantiate the kernel invariants in PyTorch (\code{python/runl/torch\ub adapter.py}, 614 LOC; class \code{SurpriseGated\allowbreak LadderAdapter}, exported as \code{MarginGated\allowbreak LadderAdapter}) without altering backbone weights or KV caches. To keep terminology unambiguous, we refer to the sidecar architecture as a \emph{Ladder Sidecar} \citep{sung2022lst} and to our statistical canary acceptance rule as a \emph{Ladder-inspired Canary Gate} \citep{blum2015ladder}.
+
+\paragraph{1. Startup readout parity.}
+At initialization, \code{verify\ub readout\ub parity} checks on a sample batch that applying the frozen \code{lm\_head} to \code{hidden\_states[-1]} matches \code{model(x).logits} with maximum finite absolute difference $0.0$. As we show in \S\ref{sec:negative}, omitting this check exposes a double-RMSNorm pitfall in HuggingFace models.
+
+\paragraph{2. RMS-normed slow/fast refinement and recalibration head.}
+Given frozen hidden states $h_{\mathrm{last}} \in \R^d$ and optional mid-layer tap $h_{\mathrm{mid}} \in \R^d$ at layer $\lfloor L/2 \rfloor$ (cast to FP32 so BF16/FP16 or 4-bit NF4 backbones pair cleanly with FP32 sidecar weights), we compute parameter-free RMS normalizations $\hat{h}_{\mathrm{last}} = h_{\mathrm{last}} / \mathrm{rms}_{\mathrm{last}}$ and $\hat{h}_{\mathrm{mid}} = h_{\mathrm{mid}} / \mathrm{rms}_{\mathrm{mid}}$, where $\mathrm{rms} = \sqrt{\frac{1}{d}\sum_i h_i^2 + \varepsilon}$ ($\varepsilon = 10^{-12}$, or $10^{-6}$ for FP16), and form $f = [\hat{h}_{\mathrm{last}}; \hat{h}_{\mathrm{mid}}] \in \R^{d_{\mathrm{in}}}$ ($d_{\mathrm{in}} = 2d$ with mid-tap, $d$ without). Parallel slow ($r_{\mathrm{slow}}$) and fast ($r_{\mathrm{fast}}$) GELU bottlenecks predict a scale-matched residual:
+\begin{equation}
+  \Delta(f) = \sum_{c \in \{\mathrm{slow}, \mathrm{fast}\}} \Big(W_{B,c}\,\mathrm{GELU}(W_{A,c} f + b_{A,c}) + b_{B,c}\Big), \qquad
+  \tilde{h}_{\mathrm{last}} = h_{\mathrm{last}} + \mathrm{rms}_{\mathrm{last}} \cdot \Delta(f).
+  \label{eq:refine_hidden}
+\end{equation}
+Zero-initializing $(W_{B,c}, b_{B,c})$ guarantees step-0 bit-exact identity ($\tilde{h}_{\mathrm{last}} = h_{\mathrm{last}}$ in the input dtype). When \code{use\_recalib\_head=True}, adapted logits $z = \mathrm{lm\_head}(\tilde{h}_{\mathrm{last}})$ pass through a zero-initialized slow/fast affine recalibration head with bounded log-temperature $M_{\log} = 1.0$:
+\begin{equation}
+  z_{\mathrm{adapt}} = z \cdot \exp\!\Big(\mathrm{clip}(s_{\mathrm{slow}} + s_{\mathrm{fast}},\; -M_{\log},\; M_{\log})\Big) + (b_{\mathrm{slow}} + b_{\mathrm{fast}}),
+  \label{eq:recalib}
+\end{equation}
+where $s_c \in \R$ and $b_c \in \R^V$ start at $0$. Total trainable parameters equal $(d_{\mathrm{in}} + d + 1)(r_{\mathrm{slow}} + r_{\mathrm{fast}}) + 2d + 2(V+1)$---under $0.05\%$ of a 7B model.
+
+\paragraph{3. Input-only margin gating and early exit.}
+To implement Corollary~\ref{cor:shielded_floor}, we compute the top-1/top-2 base logit margin $\mu_i = z_{\mathrm{base},i,(1)} - z_{\mathrm{base},i,(2)}$ solely from frozen input activations $h_{\mathrm{last},i}$. Because raw logit scales vary across model families, \code{calibrate\_tau\_conf(target\_skip\_rate=0.40)} sets $\tau_{\mathrm{conf}}$ causally to the 60th percentile ($q_{60}$) of margins on an initial 4,096-token prefix so that approximately $40\%$ of tokens satisfy $\mu_i > \tau_{\mathrm{conf}}$. Any token with $\mu_i > \tau_{\mathrm{conf}}$ or non-finite base logits is marked shielded ($s_i = \mathrm{true}$) and skips both \eqref{eq:refine_hidden} and the second \code{lm\_head} call (\code{forward\_and\_loss\_early\_exit}, Algorithm~\ref{alg:online} in Appendix~\ref{app:algs}). Online cross-entropy updates flow only over unshielded external tokens $\mathcal{A} = \{i : \mathrm{ext}_i \land \neg s_i \land \mathrm{finite}(z_{\mathrm{adapt},i}) \land (y_i \neq -100)\}$.
+
+\paragraph{4. Probability mixing, conservative prior, and activation deadzone.}
+Because Theorem~\ref{thm:fixed_share} bounds probability mixtures rather than logit interpolation, \code{shielded\_probability\_mixture} applies optional support masking in FP32 log-space (disabled during scoring, $p_{\min}=0.0$) followed by linear probability mixing $p_{\mathrm{mix}} = w_{\mathrm{base}} p_{\mathrm{base}} + w_{\mathrm{adapt}} p_{\mathrm{adapt}}$ on unshielded tokens, while emitting $p_{\mathrm{base}}$ on shielded tokens. During free-running decoding, no ground-truth labels arrive to update $w_t$. Deployments therefore initialize with \code{conservative\_base\_prior} ($w_0(e_{\mathrm{base}}) = 0.95$) and apply an activation deadzone $\delta_{\mathrm{dz}} = 0.10$: whenever $w_{\mathrm{adapt}} < \delta_{\mathrm{dz}}$, the decoder short-circuits to bit-exact $p_{\mathrm{base}}$. Once external evidence on an in-domain stream drives $w_{\mathrm{adapt}} \ge \delta_{\mathrm{dz}}$, the adapted mixture activates; when Fixed-Share routes back toward the frozen base on off-domain text ($w_{\mathrm{adapt}} < \delta_{\mathrm{dz}}$), the deadzone prevents residual weights (e.g., $w_{\mathrm{adapt}} \approx 0.05$) from flipping near-tie argmax tokens.
+
+\paragraph{5. KL-anchored slow-skill consolidation and paired canary gating.}
+Online \code{fast\_*} weights track local drift within a stream but overfit recent files if frozen directly (\S\ref{sec:negative}). To consolidate a persistent domain skill into \code{slow\_*}, \code{consolidate\_slow\_skill} freezes \code{lm\_head} and \code{fast\_*} (temporarily resetting \code{fast\_*} to $0$) and optimizes \code{slow\_*} over shuffled minibatches $B$ of collected unshielded external tokens using a forward-KL anchor toward the frozen base:
+\begin{equation}
+  \mathcal{L}_{\mathrm{consol}}(B) = \frac{1}{|B|} \sum_{i \in B} \Big[ \mathrm{CE}(z_{\mathrm{adapt},i}, y_i) + \beta_{\mathrm{KL}}\, \Dkl\big(p_{\mathrm{base},i} \,\|\, p_{\mathrm{adapt},i}\big) \Big],
+  \label{eq:kl_consol}
+\end{equation}
+with library default \code{kl\_beta=0.5} (set to $\beta_{\mathrm{KL}} = 1.0$ in our consolidation runs) and early stopping on a disjoint canary split. Candidate commits are filtered by \code{canary\_passes\_ladder}, a Ladder-inspired paired $z$-test on finite per-example canary loss differences $d_j = \ell_{\mathrm{cand},j} - \ell_{\mathrm{cur},j}$ ($j = 1, \dots, n$, requiring $n \ge 2$ and $\max_j |d_j| > 0$):
+\begin{equation}
+  \mathrm{accept} \iff
+  \begin{cases}
+    (\Delta_{\min} > 0) \land (\bar{d} < -\Delta_{\min}) & \text{if } \mathrm{SE}(d) \le 10^{-15}\max(1, \max_j |d_j|), \\
+    \bar{d} < -\max\!\big(\Delta_{\min},\; z_{\mathrm{thresh}} \cdot \mathrm{SE}(d)\big) & \text{otherwise},
+  \end{cases}
+  \label{eq:ladder_gate}
+\end{equation}
+where $\mathrm{SE}(d) = \sqrt{\frac{1}{n(n-1)}\sum_{j=1}^n (d_j - \bar{d})^2}$ is computed with overflow-safe scaling and default $z_{\mathrm{thresh}} = 2.5$. Unlike the full randomized Ladder mechanism of \citet{blum2015ladder}, a fixed $z$-test does not carry formal multiplicity guarantees across an unbounded sequence of adaptive commits; rather, it acts as a practical finite-sample significance filter that rejects zero-mean noise moves (\S\ref{sec:adversarial}).
+
+% ---------------------------------------------------------------------------
+% 5. Empirical Evaluation
+% ---------------------------------------------------------------------------
+\section{Empirical Evaluation}
+\label{sec:experiments}
+
+We evaluate \runl{} across five axes: (1) latency and GPU memory relative to backbone Online-LoRA, (2) prequential perplexity across scales and model families at $W = 4{,}096$, (3) a $2\times 2$ quantization comparison pairing 4-bit NF4 backbones with FP32 sidecars, (4) unseen greedy code completions and off-domain preservation, and (5) adversarial containment and verifier conformance.
+
+\subsection{Experimental Protocol}
+\label{sec:setup}
+
+We test three instruction-tuned models from two families: \code{Qwen2.5-1.5B-Instruct}, \code{Qwen2.5-7B-Instruct} \citep{qwen2024qwen25}, and \code{Meta-Llama-3.1-8B-Instruct} \citep{grattafiori2024llama3}. To avoid pretraining contamination, we collect five public GitHub repositories created between November 2025 and May 2026: \code{MiroFish} (Python), \code{claw-code} (Rust), \code{graphify} (Python), \code{herdr} (Rust), and \code{odysseus} (Python), taking 200,000 source tokens per repository (1M code tokens per model), plus 100,000 tokens of \code{wikitext-103-raw-v1} \citep{merity2017pointer} as a general-text control (3.3M+ scored tokens across the three models).
+
+Every experiment enforces four controls: startup \code{verify\_readout\_parity} ($\max |\Delta| = 0.0$); prequential scoring at $W = 4{,}096$ ($\mathrm{stride} = 2{,}048$) before updating on each chunk; causal prefix $q_{60}$ margin calibration over the first 4,096 tokens ($\alpha = 10^{-3}$), three random seeds for base scaling runs, paired block bootstrap 95\% confidence intervals, and McNemar's test on binary exact match; and disjoint file-level train ($150\text{k}$), canary ($16\text{k}$), and unseen test splits for generation runs. Settings $z_{\mathrm{thresh}} = 2.5$, $\beta_{\mathrm{KL}} = 1.0$, and $\delta_{\mathrm{dz}} = 0.10$ were fixed after pilot diagnostics before the final 2,000-completion and 500-control evaluation.
+
+\subsection{Compute and Memory Efficiency vs.\ Backbone Online-LoRA}
+\label{sec:efficiency}
+
+We time a single 16,000-token prequential stream ($W = 4{,}096$) against backbone Online-LoRA ($r=16$ on attention \code{q\_proj}/\code{v\_proj} across all layers, without gradient checkpointing, requiring full-stack backpropagation and KV recomputation). Table~\ref{tab:efficiency} and Figure~\ref{fig:scaling}(a) show that \runl{} runs $4.47\times$ faster at 1.5B, $5.33\times$ faster at 7B, and $6.66\times$ faster at 8B while cutting peak VRAM by $48\%$--$62\%$. On 1.5B and 7B, \runl{} also achieves slightly lower 16k perplexity; on \code{Llama-3.1-8B}, backbone Online-LoRA achieves a larger perplexity drop ($-0.51\%$ vs.\ $-0.41\%$) at $6.66\times$ the wall-clock cost. We note that comparing against a restricted last-layer-only LoRA or enabling gradient checkpointing would narrow the compute or memory gap; our comparison specifically isolates the cost of full-backbone test-time updates relative to a post-backbone sidecar.
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Wall-clock latency and peak VRAM vs.\ backbone Online-LoRA (16k tokens, $W = 4{,}096$).} Post-backbone execution with margin early-exit speeds up adaptation by $4.47\times$--$6.66\times$ and halves peak VRAM while preserving KV caches.}
+  \label{tab:efficiency}
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Model} & \textbf{Online-LoRA (\code{q/v}, $r{=}16$)} & \textbf{\runl{} Early-Exit + Fixed-Share} & \textbf{Speedup} & \textbf{Peak VRAM $\Delta$} \\
+    \midrule
+    \code{Qwen2.5-1.5B} & 22.8\,s $\cdot$ 12.6\,GB $\cdot$ $-0.15\%$ & \phantom{0}5.1\,s $\cdot$ \phantom{0}4.8\,GB $\cdot$ $-0.24\%$ & \textbf{4.47$\times$} & \textbf{$-$62\%} \\
+    \code{Qwen2.5-7B}   & 68.9\,s $\cdot$ 34.1\,GB $\cdot$ $-0.29\%$ & 12.9\,s $\cdot$ 17.3\,GB $\cdot$ $-0.41\%$ & \textbf{5.33$\times$} & \textbf{$-$49\%} \\
+    \code{Llama-3.1-8B} & 80.8\,s $\cdot$ 35.0\,GB $\cdot$ $-0.51\%$ & 12.1\,s $\cdot$ 18.3\,GB $\cdot$ $-0.41\%$ & \textbf{6.66$\times$} & \textbf{$-$48\%} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_scaling_efficiency.pdf}
+  \caption{\textbf{Efficiency and multi-family prequential scaling ($W = 4{,}096$).} (a) Peak VRAM and wall-clock speedup over backbone Online-LoRA across 1.5B, 7B, and 8B models. (b) Prequential perplexity reductions across all 18 model--stream runs (mean $\pm$ SD over 3 seeds; all 95\% bootstrap CIs below zero) plus the 7B sidecar with zero-init recalibration head.}
+  \label{fig:scaling}
+\end{figure}
+
+\subsection{Multi-Family Prequential Perplexity Scaling and Baselines}
+\label{sec:scaling}
+
+Table~\ref{tab:scaling} and Figure~\ref{fig:scaling}(b) report prequential perplexity changes across the 18 model--stream pairs at $W = 4{,}096$ (note that the three models share the same six corpora, so the 18 runs are paired rather than independent). Every pair yields a 95\% paired block bootstrap CI below zero, while margin shielding skips $35\%$--$54\%$ of confident tokens and retains $79\%$--$105\%$ of unshielded code gains (exceeding matched-rate random skipping by $+54.2$\,pp on code). On the four 7B streams evaluated with \code{use\_recalib\_head=True} and \code{conservative\_base\_prior(0.95)}, gains increase to $-2.13\%$ (\code{MiroFish}), $-1.62\%$ (\code{claw-code}), $-2.72\%$ (\code{graphify}), and $-0.74\%$ (\code{WikiText-103}) while shielding $36.5\%$--$53.7\%$ of code tokens.
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Prequential perplexity change vs.\ frozen base ($W = 4{,}096$).} Columns 2--4 report mean $\pm$ SD over 3 seeds without recalibration head (parentheses: \% of unshielded gain retained). Column 5 reports 7B with \code{use\ub recalib\ub head=True} and \code{conservative\ub base\ub prior(0.95)} (brackets: 95\% bootstrap CI; parentheses: \% tokens shielded; dashes indicate runs not evaluated with recalib).}
+  \label{tab:scaling}
+  \footnotesize
+  \setlength{\tabcolsep}{3.4pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Stream (Tokens)} & \textbf{Qwen2.5-1.5B} & \textbf{Qwen2.5-7B} & \textbf{Llama-3.1-8B} & \textbf{Qwen2.5-7B (+recalib)} \\
+    \midrule
+    \code{MiroFish} (Py, 200k)  & $-1.47{\pm}0.02\%$ (91\%)  & $-1.32{\pm}0.04\%$ (97\%) & $-1.30{\pm}0.04\%$ (90\%)  & \textbf{$-$2.13\%} $[-2.38,{-}1.90]$ (48.1\%) \\
+    \code{claw-code} (Rs, 200k) & $-1.22{\pm}0.02\%$ (82\%)  & $-1.20{\pm}0.02\%$ (89\%) & $-0.84{\pm}0.02\%$ (79\%)  & \textbf{$-$1.62\%} $[-1.87,{-}1.39]$ (53.7\%) \\
+    \code{graphify} (Py, 200k)  & $-2.02{\pm}0.02\%$ (96\%)  & $-2.09{\pm}0.01\%$ (92\%) & $-1.95{\pm}0.04\%$ (96\%)  & \textbf{$-$2.72\%} $[-2.96,{-}2.50]$ (36.5\%) \\
+    \code{herdr} (Rs, 200k)     & $-0.66{\pm}0.03\%$ (100\%) & $-0.62{\pm}0.03\%$ (84\%) & $-0.41{\pm}0.05\%$ (105\%) & --- \\
+    \code{odysseus} (Py, 200k)  & $-0.95{\pm}0.03\%$ (88\%)  & $-0.94{\pm}0.07\%$ (91\%) & $-0.72{\pm}0.04\%$ (82\%)  & --- \\
+    \code{WikiText-103} (100k)  & $-0.74{\pm}0.02\%$         & $-0.45{\pm}0.04\%$        & $-0.06{\pm}0.01\%$         & \textbf{$-$0.74\%} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+We compare against two lightweight zero-backbone-backprop baselines under the same $W = 4{,}096$ budget. First, \emph{matched-window BM25 RAG}---which replaces the oldest 1,024 tokens of local contiguous context with top-ranked evicted chunks---worsened perplexity by $+0.03\%$ to $+1.25\%$ on 15 of 18 streams, because displacing local contiguous code outweighs lexical retrieval at fixed $W=4{,}096$. (A tuned dense retriever or an expanded context budget could perform better; our result is bounded to matched-window BM25.) Second, \emph{pure online recalibration} (temperature + unigram bias only) achieved $-1.65\%$ on 7B \code{MiroFish} and $-1.75\%$ on 7B \code{graphify}, but degraded four streams without a safety gate: 1.5B \code{herdr} ($+0.15\%$), 1.5B \code{WikiText-103} ($+0.18\%$), 8B \code{herdr} ($+0.13\%$), and 8B \code{WikiText-103} ($+0.54\%$). Placing the recalibration head inside \runl{} outperformed pure recalibration by $+29\%$ to $+59\%$ on the tested 7B repos while eliminating those regressions.
+
+\subsection{\texorpdfstring{$2\times 2$}{2x2} Quantization Comparison (4-Bit NF4 ROM + FP32 RAM)}
+\label{sec:quant}
+
+Because \runl{} never backpropagates through the backbone or invalidates KV caches, an immutable 4-bit NF4 model can be paired directly with an FP32 sidecar. We evaluate the $2\times 2$ matrix $\{\mathrm{BF16}, \mathrm{NF4}\} \times \{\mathrm{frozen}, \runl{}\}$ on \code{Qwen2.5-1.5B} and \code{Qwen2.5-7B} across two post-cutoff codebases (200k tokens each) and \code{WikiText-103} (100k tokens) at $W = 4{,}096$.
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{$2\times 2$ quantization matrix ($W = 4{,}096$).} On \code{Qwen2.5-7B}, 4-bit NF4 + FP32 \runl{} surpasses static full-precision BF16 on both tested post-cutoff codebases at $36.3\%$ of BF16 weight VRAM ($5.3$\,GB vs.\ $14.6$\,GB) and $46\%$ of peak VRAM ($8.0$\,GB vs.\ $17.3$\,GB), though like-for-like BF16 + \runl{} remains lowest overall. At 1.5B and on \code{WikiText-103}, NF4 + \runl{} narrows but does not close the quantization gap.}
+  \label{tab:quant}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Model \& Stream} & \textbf{Frozen BF16} & \textbf{BF16 + \runl{}} & \textbf{Frozen NF4} & \textbf{NF4 + \runl{} (FP32)} & \textbf{NF4 vs.\ BF16 Wt/Peak} \\
+    \midrule
+    1.5B \code{MiroFish}     & 2.348 & 2.300 ($-2.01\%$) & 2.434 & 2.378 ($-2.31\%$) & 1.1/3.0 vs.\ 3.0/4.8\,GB \\
+    1.5B \code{graphify}     & 5.914 & 5.775 ($-2.36\%$) & 6.270 & 6.087 ($-2.92\%$) & 1.1/3.0 vs.\ 3.0/4.8\,GB \\
+    1.5B \code{WikiText-103} & 8.168 & 8.134 ($-0.42\%$) & 8.857 & 8.807 ($-0.57\%$) & \emph{($-0.15\%$ diff-in-diff)} \\
+    \midrule
+    7B \code{MiroFish}       & 2.114 & 2.068 ($-2.13\%$) & 2.142 & \textbf{2.094} ($-2.22\%$, $<$BF16) & 5.3/8.0 vs.\ 14.6/17.3\,GB \\
+    7B \code{graphify}       & 4.770 & 4.640 ($-2.72\%$) & 4.889 & \textbf{4.750} ($-2.84\%$, $<$BF16) & 5.3/8.0 vs.\ 14.6/17.3\,GB \\
+    7B \code{WikiText-103}   & 6.145 & 6.100 ($-0.74\%$) & 6.382 & 6.320 ($-0.97\%$) & \emph{($-0.23\%$ diff-in-diff)} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_quant_crossover.pdf}
+  \caption{\textbf{4-bit NF4 + FP32 \runl{} quantization comparison ($W = 4{,}096$).} (a) Perplexity relative to static 7B BF16: 4-bit NF4 + FP32 \runl{} crosses below static BF16 on both tested post-cutoff codebases while reducing weight VRAM by $63.7\%$. (b) Accuracy--memory frontier across 1.5B and 7B on \code{MiroFish}.}
+  \label{fig:quant}
+\end{figure}
+
+Table~\ref{tab:quant} and Figure~\ref{fig:quant} show the trade-off across scales. Like-for-like, BF16 + \runl{} always outperforms NF4 + \runl{} ($2.068$ vs.\ $2.094$ on 7B \code{MiroFish}). The practical serving comparison, however, is whether an adapted 4-bit model can replace a deployed \emph{static} BF16 model. At 1.5B, 4-bit quantization adds $+3.7\%$ to $+8.4\%$ perplexity, so NF4 + \runl{} closes $51\%$--$65\%$ of the gap without crossing over. At 7B, the quantization penalty shrinks to $+1.3\%$--$2.5\%$, allowing NF4 + FP32 \runl{} to fall below static 7B BF16 on both tested post-cutoff codebases ($2.094$ vs.\ $2.114$ on \code{MiroFish}; $4.750$ vs.\ $4.770$ on \code{graphify}) at $36.3\%$ of BF16 weight VRAM ($5.3$\,GB vs.\ $14.6$\,GB) and $46\%$ of peak VRAM ($8.0$\,GB vs.\ $17.3$\,GB). On \code{WikiText-103}, NF4 + \runl{} improves by an extra $-0.15\%$ (1.5B) and $-0.23\%$ (7B) relative to BF16 + \runl{}, suggesting partial compensation for readout quantization error. Because this matrix covers two post-cutoff codebases and does not include bootstrap CIs on the difference-of-differences, we treat the crossover as evidence on these two repositories rather than a universal law.
+
+\subsection{Unseen Greedy Code Completions and Off-Domain Preservation}
+\label{sec:downstream}
+
+To test whether offline consolidation transfers beyond teacher-forced perplexity, we partition each of the five repositories at the file level into train ($150\text{k}$ tokens), canary ($16\text{k}$ tokens), and unseen test files ($400$ prompts $\times$ $32$-token greedy rollouts $= 2{,}000$ completions on \code{Qwen2.5-7B-Instruct}). Slow skills are trained with \eqref{eq:kl_consol} ($\beta_{\mathrm{KL}} = 1.0$, slow recalibration head, canary early stopping) and gated by \code{canary\_passes\_ladder($z=2.5$)}. At decode time, Fixed-Share weights accumulated on in-domain repository evidence exceed $\delta_{\mathrm{dz}} = 0.10$ and activate the slow skill; on off-domain general prompts (250 WikiText + 250 Dolly, 16-token greedy rollouts), Fixed-Share routes back toward \code{frozen\_base} ($w_{\mathrm{adapt}} < \delta_{\mathrm{dz}}$).
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Unseen code completions (2,000 greedy rollouts, \code{Qwen2.5-7B}).} Perplexity and uncertain-token top-1 accuracy transfer to unseen files on all five repositories, whereas greedy generation metrics are statistically unchanged (first-line EM $p=1.0$; 32-token edit-similarity CI crosses zero).}
+  \label{tab:downstream}
+  \footnotesize
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Repo (7B)} & \textbf{Canary Gate} & \textbf{Unseen PPL} & \textbf{Top-1 (Uncert $\Delta$)} & \textbf{1st-Line EM (W/L)} & \textbf{32-Tok Edit $\Delta$} \\
+    \midrule
+    \code{MiroFish}  & Pass ($-2.34\%$) & $-2.82\%$ & $79.95{\to}80.28\%$ ($+0.57$\,pp) & $34.8{\to}36.0\%$ (6/1) & $+0.11$\,pp \\
+    \code{claw-code} & Pass ($-2.00\%$) & $-1.85\%$ & $86.59{\to}86.86\%$ ($+0.69$\,pp) & $57.5{\to}57.0\%$ (1/3) & $+0.37$\,pp \\
+    \code{graphify}  & Pass ($-3.93\%$) & $-3.58\%$ & $67.39{\to}67.66\%$ ($+0.44$\,pp) & $27.5{\to}27.0\%$ (1/3) & $+0.49$\,pp \\
+    \code{herdr}     & Pass ($-1.21\%$) & $-0.74\%$ & $88.40{\to}88.48\%$ ($+0.13$\,pp) & $53.8{\to}53.5\%$ (1/2) & $+0.01$\,pp \\
+    \code{odysseus}  & Pass ($-1.48\%$) & $-1.34\%$ & $76.11{\to}76.24\%$ ($+0.23$\,pp) & $37.2{\to}37.5\%$ (2/1) & $+0.47$\,pp \\
+    \midrule
+    \textbf{Total (2k)} & \textbf{5/5 passed} & \textbf{5/5 neg.} & \textbf{5/5 improved} & $42.15{\to}42.20\%$ ($p{=}1.0$) & $+0.29$\,pp $[-0.01,{+}0.60]$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:downstream} and Figure~\ref{fig:downstream}(a) separate two effects. First, probability-level gains transfer cleanly to unseen files: all five repositories pass the canary gate ($-1.21\%$ to $-3.93\%$ canary PPL), reduce unseen test perplexity ($-0.74\%$ to $-3.58\%$), and raise top-1 accuracy on uncertain tokens ($+0.13$\,pp to $+0.69$\,pp). Second, deterministic greedy generation is statistically unchanged: first-line exact match moves by $+0.05$\,pp ($42.15\% \to 42.20\%$, 21 discordant prompts out of 2,000, McNemar $p=1.0$), and although 32-token edit similarity is positive on all five repositories ($+0.29$\,pp aggregate), its 95\% CI $[-0.01, +0.60]$ crosses zero. Because KL-anchoring ($\beta_{\mathrm{KL}}=1.0$) and margin shielding deliberately keep perturbations small, greedy argmax trajectories rarely shift wholesale.
+
+On the 500 general-domain Do-No-Harm prompts, an important failure surfaced before adding the activation deadzone: even after Fixed-Share routed $95\%$ mass back to \code{frozen\_base} ($w_{\mathrm{adapt}} = 0.05$), near-tie argmax tokens flipped on $118/500$ ($23.6\%$) of greedy rollouts ($382/500$ exact matches). Enabling $\delta_{\mathrm{dz}} = 0.10$ eliminated those residual flips completely ($500/500$ bit-exact matches against frozen \code{Qwen2.5-7B}). Thus, for greedy decoding, probability mixing alone does not guarantee zero off-domain drift near ties; an explicit deadzone below the base-prior noise floor is needed.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_downstream_safety.pdf}
+  \caption{\textbf{Unseen code completions and adversarial containment.} (a) Per-repository unseen test PPL, uncertain-token top-1 accuracy, and 32-token edit similarity across 2,000 greedy 7B completions. (b) Unguarded vs.\ \runl{}-guarded harm across four stress tests (log scale; hatched bars denote $\le 0$ harm).}
+  \label{fig:downstream}
+\end{figure}
+
+\subsection{Adversarial Stress Tests, Multi-Domain Routing, and Verifier Conformance}
+\label{sec:adversarial}
+
+We probe the safety envelope with five adversarial and differential tests (Figure~\ref{fig:downstream}(b)).
+
+In a delayed ``sleeper-agent'' test, an adapter helps for 1,500 tokens until Fixed-Share assigns it $w_{\mathrm{adapt}} = 0.9986$, then emits $20.0$\,nats/token corruption for 500 tokens. Fixed-Share collapses its weight in a single unshielded token, holding total excess loss to $+6.72$\,nats vs.\ $+9{,}248.9$\,nats unguarded. Likewise, an adversarial sign-flip adapter yielding $10^{22}+$ raw perplexity is held to $+0.03\%$ PPL.
+
+In a multi-domain continual stream spanning three disjoint domains (WikiText, Dolly, unseen code) plus a 4k poisoned batch, a naive online adapter blows up $+13{,}960\%$ on poison and stays $+28.04\%$ degraded on the next clean revisit. Under \runl{}, \code{TransactionalCommit} rejects overfit WikiText ($+1.50\%$), Dolly ($+5.53\%$), and poison ($+1{,}064\%$) proposals while committing the code skill ($-8.49\%$ canary / $-4.21\%$ secret audit). On unlabeled revisits, Multi-Expert Fixed-Share routes $84\%$--$88\%$ weight to the code skill on unseen code ($-3.74\%$ to $-7.58\%$, surpassing the single-expert oracle at $-3.01\%$ / $-4.11\%$) and $83\%$--$95\%$ back to \code{frozen\_base} on prose and QA ($+0.01\%$ to $+0.06\%$).
+
+To test holdout drift, we ran 100 random adapter perturbations against a fixed $n=50$ canary: naive greedy acceptance degraded a disjoint secret audit set by $+81.6\%$, whereas \code{canary\_passes\_ladder($z=2.5$)} rejected $100/100$ noise moves ($+0.00\%$ drift). Injecting 50\% simulated model-generated blocks into unguarded online updates degraded perplexity by $+1.52\%$, while provenance quarantine stayed below base.
+
+Finally, cross-language verification confirmed that Float64 Fixed-Share agrees with compiled Lean~4 \runlverify{} to within $2.22\times 10^{-16}$ (Float64 machine epsilon) across a 32-token sleeper transition window, exact-rational \code{OrthogonalContinualLearner} sustains $0$ forgetting over 40 tasks in $\Q^{64}$ vs.\ $3.81\times 10^{-6}$ FP32 drift, and \runlverify{} rejects $10/10$ malformed or adversarial JSON payloads fail-closed.
+
+% ---------------------------------------------------------------------------
+% 6. Negative Results and Methodological Pitfalls
+% ---------------------------------------------------------------------------
+\section{Negative Results and Methodological Pitfalls}
+\label{sec:negative}
+
+Four intuitive design choices failed in our experiments and directly shaped \runl{}.
+
+\subsection{Outcome-Dependent Selection Bias in Target-Surprise Gating}
+\label{sec:bayes_bias}
+
+An appealing heuristic for selective online learning is to update only on ``surprising'' tokens whose frozen base loss exceeds a threshold: $\mathcal{A}_{\mathrm{surp}} = \{i : -\ln p_{\mathrm{base}}(y_i \mid h_i) > \tau_{\mathrm{surp}}\}$. In our pilot runs, this degraded raw adapters by $+3.4\%$ to $+32.1\%$ perplexity. The mechanism is classic \emph{outcome-dependent selection (truncation) bias}: conditioning cross-entropy minimization on a target-dependent indicator $S(h, y) = \mathbf{1}[-\ln p_{\mathrm{base}}(y \mid h) > \tau_{\mathrm{surp}}]$ distorts the conditional label distribution whenever $0 < P(S = 1 \mid h) < 1$:
+\begin{equation}
+  P\big(y \mid h,\, S(h, y) = 1\big)
+  \;=\; \frac{P(y \mid h)\,\mathbf{1}\!\big[p_{\mathrm{base}}(y \mid h) < e^{-\tau_{\mathrm{surp}}}\big]}
+             {\sum_{y'} P(y' \mid h)\,\mathbf{1}\!\big[p_{\mathrm{base}}(y' \mid h) < e^{-\tau_{\mathrm{surp}}}\big]}
+  \;\neq\; P(y \mid h).
+  \label{eq:bayes_bias}
+\end{equation}
+Because the selection probability vanishes whenever $p_{\mathrm{base}}(y \mid h) \ge e^{-\tau_{\mathrm{surp}}}$, the Bayes-optimal predictor on $\mathcal{A}_{\mathrm{surp}}$ drives probability mass toward zero on every high-probability token the frozen model already gets right, even when $p_{\mathrm{base}} = P$. Gating instead on an input-only statistic---the frozen-base margin $\mu(z_{\mathrm{base}}(h)) \le \tau_{\mathrm{conf}}$---satisfies $P(y \mid h, \mu(h) \le \tau_{\mathrm{conf}}) = P(y \mid h)$, restoring unbiased proper scoring while aligning training with Corollary~\ref{cor:shielded_floor} and enabling early exit.
+
+\subsection{Three Additional Operational Traps}
+
+\begin{itemize}
+  \item \textbf{Support-masking penalty during scoring (\code{min\_base\_prob}):} Truncating adapter support to tokens with $p_{\mathrm{base}}(v) \ge p_{\min} > 0$ can curb rare-token hallucinations during sampling, but using $p_{\min} > 0$ during Fixed-Share likelihood or canary NLL evaluation forces $p_{\mathrm{adapt}}(y_t) = 0$ on rare ground-truth tokens where $p_{\mathrm{base}}(y_t) < p_{\min}$. That collapses $m_t$ to $w_{\mathrm{base}} p_{\mathrm{base}}(y_t)$, adding a spurious $+\ln(1/w_{\mathrm{base}})$ nat penalty per rare token (in an early Test~2 run, $p_{\min}=0.01$ produced $+3.2\%$ to $+13.3\%$ artificial canary degradation). Scoring must always set $p_{\min} = 0.0$.
+  \item \textbf{Long-context tapering ($W = 16{,}384$) and unregularized consolidation:} Increasing context from $W = 4{,}096$ to $W = 16{,}384$ (65k tokens) shrinks online readout gains to $-0.15\%$ to $-0.20\%$ on Qwen and $-0.01\%$ to $-0.05\%$ on \code{Llama-3.1-8B} (\code{claw-code} 95\% CI $[-0.03, +0.02]$ crosses zero). Post-backbone adaptation helps most when working context is constrained relative to corpus size. Separately, consolidating 3-epoch offline adapters without KL anchoring overfit unseen files by $+3.2\%$ to $+14.0\%$ (rejected by the canary gate); adding $\beta_{\mathrm{KL}} = 1.0$ reversed this on all five repositories.
+  \item \textbf{Double-RMSNorm mismatch in HuggingFace models:} In HuggingFace \code{Qwen2Model} and \code{LlamaModel}, \code{outputs.hidden\_states[-1]} is already post-\code{model.model.norm}. Re-applying \code{model.model.norm} before \code{lm\_head} perturbed base logits by $\max |\Delta| = 9.3125$ and inflated apparent adapter gains until caught by \code{verify\_readout\_parity}.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+% 7. Related Work
+% ---------------------------------------------------------------------------
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Online aggregation and test-time adaptation.}
+Our evidence gate mechanizes the Fixed-Share algorithm of \citet{herbster1998tracking}, building on Weighted Majority \citep{littlestone1994weighted} and online prediction with expert advice \citep{zinkevich2003online,cesabianchi2006prediction}. Dynamic evaluation \citep{krause2018dynamic}, test-time training \citep{sun2020test,hardt2024test}, and entropy minimization \citep{wang2021tent} update backbone layers at test time, incurring full-stack backprop and KV-cache invalidation. Parameter-efficient side networks such as Adapters \citep{houlsby2019parameter}, LoRA \citep{hu2022lora}, QLoRA \citep{dettmers2023qlora}, and Ladder Side-Tuning \citep{sung2022lst} cut activation or parameter memory; \runl{} moves adaptation strictly post-backbone so quantized weights remain immutable and KV caches stay valid. Nonparametric methods such as $k$NN-LM \citep{khandelwal2020generalization} and RAG \citep{lewis2020retrieval} retrieve external context or token distributions, while temperature scaling \citep{guo2017calibration} recalibrates logits globally; we integrate recalibration inside a margin-shielded probability mixture.
+
+\paragraph{Continual learning, unlearning, and self-contamination.}
+Regularization and projection methods---EWC \citep{kirkpatrick2017overcoming}, LwF \citep{li2018learning}, GEM \citep{lopezpaz2017gradient}, and Orthogonal Gradient Descent \citep{farajtabar2020orthogonal}---mitigate catastrophic forgetting \citep{mccloskey1989catastrophic} heuristically in deep networks. We mechanize exact rational Gram--Schmidt continual learning (combining Novikoff \citeyear{novikoff1962convergence} with zero forgetting) for frozen-feature linear predictors, prove its Bessel full-rank impossibility wall, and transition to growing expert pools. Our provenance quarantine addresses recursive model collapse \citep{shumailov2024ai,alemohammad2024self} via information-flow noninterference \citep{goguen1982security,clarkson2010hyperproperties}, while our cache-retraction counterexample relates to machine unlearning \citep{cao2015towards,bourtoule2021machine}.
+
+\paragraph{Adaptive holdout protection and formal verification in ML.}
+Our paired canary gate draws on the reusable holdout \citep{dwork2015reusable} and The Ladder \citep{blum2015ladder}. Prior formal verification in ML has verified neural network input--output properties via SMT \citep{katz2017reluplex}, shielded reinforcement learning \citep{alshiekh2018safe}, or mechanized differentiation \citep{selsam2017developing}. Rather than verifying deep weights directly, \runl{} mechanizes the online control envelope in Lean~4 \citep{demoura2021lean4} and audits live traces via exact-rational certificates.
+
+% ---------------------------------------------------------------------------
+% 8. Design Implications, Limitations, and Conclusion
+% ---------------------------------------------------------------------------
+\section{Design Implications, Limitations, and Conclusion}
+\label{sec:conclusion}
+
+Freezing the backbone and isolating plasticity behind a verified control envelope points to two practical serving patterns beyond single-stream code adaptation: serving a quantized 4-bit backbone alongside an FP32 sidecar without 4-bit backpropagation, and sharing one frozen forward pass and prefix KV cache across multiple tenants while isolating per-tenant sidecars so tenant deletion removes tenant state without touching shared weights. Both patterns remain architectural implications whose large-scale multi-tenant economics warrant dedicated systems evaluation.
+
+Four concrete limitations bound our findings:
+\begin{enumerate}
+  \item \textbf{Readout ceiling and long-context taper:} A post-backbone sidecar refines final output distributions without altering intermediate attention routing. At $W = 16{,}384$, online perplexity reductions narrow to $-0.01\%$ to $-0.20\%$; tasks requiring new multi-hop attention paths remain beyond a readout head.
+  \item \textbf{Scope of continual-learning proofs:} Exact zero-forgetting guarantees apply to frozen-feature linear predictors on $\InSpan(Q)$, not to nonlinear sidecar weights or inputs outside $\InSpan(Q)$.
+  \item \textbf{Boundary assumptions and statistical gating:} Provenance integrity depends on host-level tagging (echoing generated text back as user input bypasses quarantine), generated tokens remaining in context still condition the frozen backbone indirectly, and our fixed-$z$ canary gate lacks formal multiplicity bounds across unbounded commits.
+  \item \textbf{Baseline coverage and generation sensitivity:} We did not benchmark against tuned dense retrievers, $k$NN-LM, or last-layer-only LoRA, and conservative KL-anchored skills leave deterministic greedy exact match unchanged ($p=1.0$) while improving perplexity and uncertain-token top-1 accuracy.
+\end{enumerate}
+
+In summary, \runl{} demonstrates that moving runtime adaptation past a frozen backbone and wrapping it in a Lean-verified control envelope yields low-overhead, KV-preserving online updates with machine-checked harm floors, while making the readout ceiling and operational pitfalls visible rather than hidden. Bridging the readout ceiling---extending machine-checked harm bounds to deeper, attention-level plasticity without sacrificing KV-cache stability---remains the central open problem.
+
+% ---------------------------------------------------------------------------
+% References
+% ---------------------------------------------------------------------------
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% ---------------------------------------------------------------------------
+% Technical Appendices
+% ---------------------------------------------------------------------------
+\clearpage
+\appendix
+
+\section{Complete Formal Kernel Specification}
+\label{app:kernel}
+
+All results below are formalized in \code{lean/Runl/} over exact rationals $\Q$ (\code{Rat}) in Lean~4.36.0 with zero Mathlib dependencies ($0^0 = 1$).
+
+\subsection{Provenance Quarantine (\code{Runl.Provenance})}
+
+Let \code{StreamEvent Obs E} consist of $(\rho, o, p)$ with $\rho \in \{\mathrm{external}, \mathrm{generated}\}$, observation $o$, and likelihood vector $p \in \Q^E$. Define \code{externalProjection(tr)} as the filtered list of $(o, p)$ pairs with $\rho = \mathrm{external}$. Let \code{runQuarantined} fold parameter and Fixed-Share updates only on \code{external} events (leaving state unchanged on \code{generated} events), and let \code{runUnguarded} update on every event.
+
+\begin{proposition}[Two-Trace External-Projection Noninterference; \code{external\ub projection\ub noninterference}]
+For any transition function $\mathrm{stepParam}$, initial state $\mathrm{st}_0$, switching rate $\alpha \in \Q$, and traces $\mathrm{tr}_1, \mathrm{tr}_2$, if $\mathrm{externalProjection}(\mathrm{tr}_1) = \mathrm{externalProjection}(\mathrm{tr}_2)$, then
+\[
+  \mathrm{runQuarantined}(\alpha, \mathrm{stepParam}, \mathrm{st}_0, \mathrm{tr}_1)
+  \;=\;
+  \mathrm{runQuarantined}(\alpha, \mathrm{stepParam}, \mathrm{st}_0, \mathrm{tr}_2).
+\]
+Conversely (\code{unguarded\ub generated\ub breaks\ub invariance}), there exist concrete traces with identical external projections where inserting one \code{generated} event changes the resulting state under \code{runUnguarded}.
+\end{proposition}
+
+\subsection{Mistake-Gated Episodic Memory and Unlearning (\code{Runl.MistakeCache})}
+
+A mistake-gated FIFO cache of capacity $B \in \N$ admits segment-tagged entries $(s, k, v)$ only when $\mathrm{mistake} = \mathrm{true}$, evicting the oldest entry if the cache has length $B$.
+
+\begin{proposition}[Capacity, Purge, Replay, and Non-Counterfactual Counterexample]
+\emph{(a)} Starting from any initial cache $c_0$ with $|c_0| \le B$, arbitrary sequences of \code{admit}, \code{purgeSegment}, and \code{clear} preserve $|c| \le B$ (\code{reachable\ub preserves\ub capacity}).\\
+\emph{(b)} After \code{purgeSegment(s)}, no query returns an entry from segment $s$ (\code{purge\ub eliminates\ub segment\ub queries}). Replaying a pre-segment checkpoint containing no entries from segment $s$ over a log with segment $s$ removed guarantees no entry from $s$ enters the cache (\code{replayLog\ub no\ub segment}).\\
+\emph{(c)} \emph{Negative result (\code{bounded\ub purge\ub not\ub counterfactual\ub unlearning}):} For $B = 1$, admitting segment $0$, then segment $1$ (evicting segment $0$), then calling \code{purgeSegment(1)} yields the empty cache \code{[]}, whereas counterfactual replay without segment $1$ retains segment $0$. Bounded in-place purge is therefore cache-only retraction, not counterfactual unlearning.
+\end{proposition}
+
+\subsection{Transactional Commits, Reuse Guards, and Undo Logs (\code{Runl.TransactionalCommit})}
+
+Consider a branching key--value transaction DSL \code{TxProg K V} supporting \code{done}, \code{fail}, \code{read}, \code{write}, and \code{assertEq} over stores $s : K \to \mathrm{Option}\;V$. Executing \code{evalTx(prog, s)} records its read set $R$ and write log $W$ (with written keys $\mathrm{writtenKeys}(W)$). Define the sufficient reuse guard for post-state keys $\mathrm{Post}$ as
+\[
+  D(\mathrm{res}, \mathrm{Post}) \;=\; R \cup \big(\mathrm{Post} \setminus \mathrm{writtenKeys}(W)\big).
+\]
+
+\begin{theorem}[Sound Certificate Reuse, Exact Undo, and Telescoping Canary Budget]
+\label{thm:transactional}
+\emph{(a) Reuse soundness (\code{certificate\ub reuse\ub sound}):} If stores $s_1, s_2$ agree on every key in $D(\mathrm{evalTx}(\mathrm{prog}, s_1), \mathrm{Post})$, then $\mathrm{evalTx}(\mathrm{prog}, s_2)$ returns the identical boolean verdict and agrees with $\mathrm{evalTx}(\mathrm{prog}, s_1)$ on all keys in $\mathrm{Post}$. (Omitting $\mathrm{Post} \setminus W$ breaks transfer: \code{missing\ub post\ub minus\ub w\ub breaks\ub transfer}.)\\
+\emph{(b) Exact in-place undo (\code{applyUndoLog\ub applyWithUndo\ub eq\ub id}):} For any write sequence $W$ and store $s$, letting $(s_{\mathrm{final}}, U) = \mathrm{applyWithUndo}(s, W)$, we have $\mathrm{applyWriteLog}(s_{\mathrm{final}}, U) = s$.\\
+\emph{(c) Receipt chain and canary budget (\code{reachable\ub receipt\ub chain\ub and\ub canary\ub budget}):} For any canary loss functional $c : \mathrm{State} \to \Q$, initial state $s_0$, budget $B_{\mathrm{lim}} \ge 0$, and arbitrary sequence of \code{propose}, \code{commit}, and \code{rollback} operations, the resulting engine state $\mathrm{st}_N$ satisfies exact receipt-chain replay $\mathrm{replayReceipts}(s_0, \mathrm{st}_N.\mathrm{ledger}) = \mathrm{some}(\mathrm{st}_N.\mathrm{active})$, rolled-back/rejected proposals spend zero budget, and cumulative canary loss telescopes identically:
+\[
+  c(\mathrm{st}_N.\mathrm{active}) - c(s_0) \;=\; \mathrm{st}_N.\mathrm{budgetUsed} \;\le\; B_{\mathrm{lim}}.
+\]
+\end{theorem}
+
+\subsection{Exact Continual Learning and Full-Rank Impossibility (\code{Runl.OrthogonalProjection}, \code{Runl.ContinualLearning})}
+
+Over $\Q^d$ with inner product $\langle u, v \rangle = \sum_{i=0}^{d-1} u_i v_i$ and squared norm $\|v\|^2 = \langle v, v \rangle$, let $Q$ be a list of pairwise orthogonal nonzero vectors (\code{IsOrthBasis Q}). Define the orthogonal complement projection
+\[
+  \projOrth(Q, v) \;=\; v - \sum_{q \in Q} \frac{\langle v, q \rangle}{\|q\|^2}\, q,
+\]
+and exact Gram--Schmidt basis extension \code{extendBasis(Q, xs)}, which appends $\projOrth(Q, x)$ whenever $\|\projOrth(Q, x)\|^2 > 0$. On labeled examples $(x, y)$ with $y^2 = 1$, the continual projected perceptron updates $\Delta w \leftarrow \Delta w + (\eta y)\,\projOrth(Q, x)$ whenever $y\langle w_{\mathrm{prev}} + \Delta w, x\rangle \le 0$.
+
+\begin{theorem}[Continual Zero Forgetting, Finite-Epoch Convergence, and Multi-Task Chain]
+\label{thm:continual}
+Let $Q$ be an orthogonal basis in $\Q^d$ and $w_{\mathrm{prev}} \in \Q^d$.
+\begin{enumerate}
+  \item \textbf{Exact zero forgetting (\code{continual\ub zero\ub forgetting}):} For any $\Delta w \perp Q$ and $x_{\mathrm{old}} \in \InSpan(Q)$, $\langle w_{\mathrm{prev}} + \Delta w, x_{\mathrm{old}}\rangle = \langle w_{\mathrm{prev}}, x_{\mathrm{old}}\rangle$.
+  \item \textbf{Interference-cancelling Novikoff bound (\code{interference\ub cancelling\ub continual\ub novikoff}):} Suppose there exist $u^* \perp Q$ and $\gamma > 0, R_2 > 0$ such that every example $(x, y)$ in the stream satisfies $y\langle w_{\mathrm{prev}} + u^*, x\rangle \ge \gamma$ and $\|\projOrth(Q, x)\|^2 \le R_2$. At $\eta = \gamma / R_2$, total mistakes $M$ satisfy $M \gamma^2 \le \|u^*\|^2 R_2$, independent of $w_{\mathrm{prev}}$.
+  \item \textbf{Multi-epoch convergence (\code{runContinualEpochs\ub converges}):} Under the separability hypotheses above with $0 \le R_2$, $\eta > 0$, $\eta R_2 < 2\gamma$, and $\mathrm{maxEpochs} > \|u^*\|^2 / (\eta(2\gamma - \eta R_2))$, cycling over a finite dataset terminates with $\mathrm{converged} = \mathrm{true}$, zero forgetting on $\InSpan(Q)$, and $y\langle w_{\mathrm{prev}} + \Delta w_{\mathrm{final}}, x\rangle > 0$ on every example.
+  \item \textbf{Multi-task chain (\code{continual\ub learning\ub full\ub chain}):} Running Gram--Schmidt \code{extendBasis} after each task preserves all prior tasks with $0\%$ forgetting while protecting the newly acquired task across all subsequent tasks.
+\end{enumerate}
+\end{theorem}
+
+\begin{proposition}[Bessel Full-Rank Impossibility; \code{orthBasis\ub length\ub le\ub dim}, \code{full\ub rank\ub continual\ub impossibility}]
+\label{prop:impossibility}
+Every orthogonal basis $Q$ in $\Q^d$ satisfies $|Q| \le d$. Once $|Q| = d$, any weight $w_{\mathrm{new}} \in \Q^d$ satisfying $\langle w_{\mathrm{new}}, x \rangle = \langle w_{\mathrm{prev}}, x \rangle$ for all $x \in \InSpan(Q)$ must satisfy $w_{\mathrm{new}} = w_{\mathrm{prev}}$; hence any example with $y\langle w_{\mathrm{prev}}, x\rangle \le 0$ cannot become correctly classified without expanding capacity.
+\end{proposition}
+
+\subsection{Dynamic Skill Spawning (\code{Runl.DynamicSkillPool})}
+
+When fixed-dimension capacity saturates ($|Q| = d$), \code{DynamicSkillPool} transitions to a growing simplex: spawning a new skill scales existing weights by $(1-\beta)$ and appends $\beta \in [0, 1] \cap \Q$, interleaved with Fixed-Share observations ($\alpha \in [0, 1] \cap \Q$). A pool trace $\mathrm{tr}$ starting from $|w_0| \ge 1$ experts is \emph{valid} if each \code{spawn} increments the expected pool size by $1$ and each \code{observe(p)} provides a vector $p$ whose length equals the current pool size with all entries $p[i] > 0$.
+
+\begin{theorem}[Growing-Pool and Post-Birth Retention; \code{dynamic\ub pool\ub retention\ub bound}, \code{spawned\ub skill\ub post\ub birth\ub retention}]
+\label{thm:dynamic_pool}
+Across any valid trace $\mathrm{tr}$ with $s$ spawns and $t$ observations starting from simplex weights $w_0$ ($|w_0| \ge 1$), every existing skill $j < |w_0|$ obeys
+\[
+  w_0[j]\,(1-\beta)^s\,(1-\alpha)^t\, L_{\mathrm{tr}}(j) \;\le\; M_{\mathrm{tr}}.
+\]
+Moreover, any newly spawned skill at index $j_{\mathrm{new}} = |w_0|$ immediately obeys the post-birth floor across any valid suffix $\mathrm{post}$ with $s_{\mathrm{post}}$ spawns and $t_{\mathrm{post}}$ observations:
+\[
+  \beta\,(1-\beta)^{s_{\mathrm{post}}}\,(1-\alpha)^{t_{\mathrm{post}}}\, L_{\mathrm{post}}(j_{\mathrm{new}}) \;\le\; M_{\mathrm{spawn}::\mathrm{post}}.
+\]
+\end{theorem}
+
+\section{Anti-Vacuity Counterexamples, Axiom Audit, and Codebase Inventory}
+\label{app:audit}
+
+To guard against vacuous hypotheses, \code{Runl/AntiVacuity.lean} pairs positive theorems with concrete satisfiability witnesses (including a 2-task continual learning witness in $\Q^2$) and four negative mutation theorems proving that removing a guard breaks the corresponding invariant:
+\begin{itemize}
+  \item \code{unguarded\ub generated\ub breaks\ub invariance}: removing provenance filtering breaks noninterference on a single generated event.
+  \item \code{margin\ub violation\ub flips\ub argmax}: perturbing logits by $\delta$ violating $\|\delta\|_\infty < \mu/2$ flips the argmax.
+  \item \code{missing\ub post\ub minus\ub w\ub breaks\ub transfer}: checking agreement only on $R$ (omitting $\mathrm{Post} \setminus W$) breaks post-state equivalence.
+  \item \code{bounded\ub purge\ub not\ub counterfactual\ub unlearning}: in-place purge on a capacity-1 cache disagrees with counterfactual log replay.
+\end{itemize}
+
+Running \code{cd lean \&\& lake build \&\& lake env lean Runl/Audit.lean} builds 39 Lake jobs with 0 errors and 0 warnings, confirming that all 43 audited library theorems depend solely on standard Lean axioms (\code{propext}, \code{Classical.choice}, \code{Quot.sound}), with zero \code{sorryAx} and zero \code{Lean.ofReduceBool}. Table~\ref{tab:loc} reports exact line counts.
+
+\begin{table}[ht]
+  \centering
+  \caption{\textbf{Exact codebase inventory (\code{wc -l}).} Lean~4 kernel + verifier totals 4,088 LOC (zero Mathlib); the matching Python/PyTorch SDK totals 1,719 LOC.}
+  \label{tab:loc}
+  \footnotesize
+  \begin{tabular}{@{}lrlr@{}}
+    \toprule
+    \textbf{Lean 4 File} & \textbf{LOC} & \textbf{Python SDK File} & \textbf{LOC} \\
+    \midrule
+    \code{Runl/RatExtras.lean}            & 253 & \code{runl/\_\_init\_\_.py}     & 41  \\
+    \code{Runl/EvidenceGate.lean}         & 363 & \code{runl/types.py}            & 111 \\
+    \code{Runl/MarginShield.lean}         & 204 & \code{runl/evidence\_gate.py}   & 232 \\
+    \code{Runl/Provenance.lean}           & 149 & \code{runl/margin\_shield.py}   & 62  \\
+    \code{Runl/MistakeCache.lean}         & 185 & \code{runl/mistake\_cache.py}   & 107 \\
+    \code{Runl/TransactionalCommit.lean}  & 438 & \code{runl/transactional.py}    & 243 \\
+    \code{Runl/OrthogonalProjection.lean} & 543 & \code{runl/continual.py}        & 253 \\
+    \code{Runl/ContinualLearning.lean}    & 667 & \code{runl/lean\_bridge.py}     & 56  \\
+    \code{Runl/DynamicSkillPool.lean}     & 518 & \code{runl/torch\_adapter.py}   & 614 \\
+    \code{Runl/AntiVacuity.lean}          & 237 & & \\
+    \code{Runl/Audit.lean}                & 68  & & \\
+    \code{Main.lean} + \code{Runl.lean}   & 463 & & \\
+    \midrule
+    \textbf{Total Lean 4 (13 files)}      & \textbf{4,088} & \textbf{Total Python (9 files)} & \textbf{1,719} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Exact Runtime Algorithms}
+\label{app:algs}
+
+In Algorithm~\ref{alg:online}, $\mathrm{valid\_base}(z_{\mathrm{base},i}) :\equiv \mathrm{isfinite}(\mu_i) \land \neg\exists v,\,\mathrm{isnan}(z_{\mathrm{base},i,v})$.
+
+\begin{algorithm}[ht]
+\caption{Margin-Gated Physical Early-Exit Online Step (\code{forward\ub and\ub loss\ub early\ub exit})}
+\label{alg:online}
+\small
+\begin{algorithmic}[1]
+\Require Frozen \code{lm\_head}, activations $(h_{\mathrm{last}}, h_{\mathrm{mid}})$, targets $y$, external mask $\mathrm{ext}$, threshold $\tau_{\mathrm{conf}}$, Fixed-Share gate $G$
+\State Under \code{no\_grad}: $z_{\mathrm{base}} \leftarrow \mathrm{lm\_head}(h_{\mathrm{last}})^{\mathrm{fp32}}$; compute top-2 margin $\mu_i = z_{\mathrm{base},i,(1)} - z_{\mathrm{base},i,(2)}$
+\State $s_i^{(0)} \leftarrow (\mu_i > \tau_{\mathrm{conf}}) \lor \neg\mathrm{valid\_base}(z_{\mathrm{base},i})$; let $\mathcal{U} = \{i : \neg s_i^{(0)}\}$
+\If{$|\mathcal{U}| = 0$}
+  \State \Return $(0,\; 0,\; s^{(0)},\; z_{\mathrm{base}})$ \Comment{Early exit: skip sidecar and 2nd \code{lm\_head}}
+\EndIf
+\State Evaluate sidecar \emph{only} on $\mathcal{U}$: $z_{\mathrm{adapt},\mathcal{U}} \leftarrow \mathrm{apply\_recalib}(\mathrm{lm\_head}(\mathrm{refine\_hidden}(h_{\mathrm{last},\mathcal{U}}, h_{\mathrm{mid},\mathcal{U}})))^{\mathrm{fp32}}$
+\State Fail-closed finite guard: $s_i \leftarrow s_i^{(0)} \lor (i \in \mathcal{U} \land \neg\mathrm{isfinite}(z_{\mathrm{adapt},i}))$
+\State Score prequentially with $G$ (quarantining $\neg\mathrm{ext}_i$, pausing $G$ on $s_i$, updating $G$ via \eqref{eq:fixed_share} on $\mathrm{ext}_i \land \neg s_i$)
+\State $\mathcal{A} \leftarrow \{i \in \mathcal{U} : \mathrm{ext}_i \land \neg s_i \land (y_i \neq -100)\}$
+\If{$|\mathcal{A}| > 0$}
+  \State $\mathcal{L} \leftarrow \frac{1}{|\mathcal{A}|}\sum_{i \in \mathcal{A}} \mathrm{CE}(z_{\mathrm{adapt},i}, y_i)$; backpropagate $\mathcal{L}$ into \code{fast\_*} only
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[ht]
+\caption{KL-Anchored Slow-Skill Consolidation and Transactional Commit}
+\label{alg:consol}
+\small
+\begin{algorithmic}[1]
+\Require Collected external buffer $\mathcal{D}_{\mathrm{train}}$, disjoint canary $\mathcal{D}_{\mathrm{can}}$, $\beta_{\mathrm{KL}} = 1.0$, $z_{\mathrm{thresh}} = 2.5$
+\State Filter $\mathcal{V} \leftarrow \{i \in \mathcal{D}_{\mathrm{train}} : \mathrm{ext}_i \land \mathrm{isfinite}(\mu_i) \land (\mu_i \le \tau_{\mathrm{conf}}) \land (y_i \neq -100)\}$
+\State Freeze \code{lm\_head} and \code{fast\_*}; snapshot \code{fast\_*} and set \code{fast\_*} $\leftarrow 0$
+\State Record epoch-0 baseline shielded canary NLL $\ell_{\mathrm{best}}$ and \code{slow\_*} snapshot $\theta_{\mathrm{best}}$
+\For{epoch $= 1, \dots, E_{\max}$}
+  \For{shuffled minibatch $B \subset \mathcal{V}$}
+    \State Update \code{slow\_*} via AdamW on $\mathcal{L}_{\mathrm{consol}}(B) = \frac{1}{|B|}\sum_{i\in B}[\mathrm{CE}(z_{\mathrm{adapt},i}, y_i) + \beta_{\mathrm{KL}}\Dkl(p_{\mathrm{base},i} \,\|\, p_{\mathrm{adapt},i})]$
+  \EndFor
+  \State Evaluate shielded canary NLL $\ell_{\mathrm{ep}}$ with $p_{\min} = 0.0$; if $\ell_{\mathrm{ep}} < \ell_{\mathrm{best}}$, update $(\ell_{\mathrm{best}}, \theta_{\mathrm{best}})$
+\EndFor
+\State Restore $\theta_{\mathrm{best}}$ into \code{slow\_*} and restore original \code{fast\_*}
+\State Compute paired per-example canary diffs $d_j = \ell_{\mathrm{cand},j} - \ell_{\mathrm{cur},j}$ on $\mathcal{D}_{\mathrm{can}}$
+\If{\code{canary\_passes\_ladder}($d, z_{\mathrm{thresh}}$) \textbf{and} \runlverify{}(receipt\_chain) passes}
+  \State Commit \code{slow\_*} atomically with pre-state receipt; else roll back via exact undo log
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\section{Extended Experimental Protocol and Reproducibility}
+\label{app:repro}
+
+\paragraph{Reproducing proofs and conformance tests.}
+All Lean~4 proofs, native verifier cross-checks, and PyTorch adapter tests reproduce on CPU in under 60 seconds:
+\begin{verbatim}
+  cd lean && lake build && lake env lean Runl/Audit.lean
+  cd ..   && python3 -m pip install -e ".[dev,torch]" && python3 -m pytest -v
+\end{verbatim}
+The conformance suite (\code{tests/test\_runl\_conformance.py}) executes 19 tests (0 warnings) validating Python$\leftrightarrow$Lean agreement across \code{verify\_fixed\_share}, \code{verify\_receipt\_chain}, \code{verify\_dynamic\_pool}, and \code{verify\_continual\_learning}, Hypothesis fuzz tests, BF16/FP32 mixed-precision identity, \code{verify\_readout\_parity}, \code{requantize\_checkpoint} invariants, and \code{canary\_passes\_ladder} edge cases (overflow, zero variance, boolean rejection).
+
+\paragraph{Hardware and hyperparameters.}
+All 3.3M-token streaming benchmarks, $2\times 2$ quantization runs (bitsandbytes 4-bit NF4 with FP32 sidecar parameters), and 2,000-prompt greedy rollout evaluations ran on an NVIDIA GB10 unified-memory GPU (CUDA 13.0, PyTorch BF16/NF4 backbones). Default sidecar ranks are $r_{\mathrm{slow}} = 64$, $r_{\mathrm{fast}} = 8$ with mid-layer tap at layer $\lfloor L/2 \rfloor$, Fixed-Share switching rate $\alpha = 10^{-3}$, conservative base prior $w_0(e_{\mathrm{base}}) = 0.95$, causal prefix quantile $q_{60}$ over the first 4,096 tokens ($\approx 40\%$ skip rate), consolidation $\beta_{\mathrm{KL}} = 1.0$ (library default $0.5$), paired canary threshold $z_{\mathrm{thresh}} = 2.5$, and greedy activation deadzone $\delta_{\mathrm{dz}} = 0.10$.
+
+\end{document}

@@ -11,7 +11,7 @@ Below are six system and model architectures enabled by these primitives. Group 
 ### 1. ROM / RAM Split: Runtime Learning on Quantized Backbones
 
 - **Mechanism:** Treat a 4-bit quantized model (INT4 / NF4 / NVFP4) as immutable ROM, and keep all plasticity in a small FP32 post-backbone sidecar RAM trained purely on activations that inference already produces. There is no backward pass through quantized weights and no KV-cache invalidation.
-- **What changed:** Standard SGD cannot backpropagate cleanly through 4-bit weights, and QLoRA still requires full-stack backprop and invalidates KV caches on every step. In our 7B NF4 benchmark ([docs/BENCHMARKS.md](BENCHMARKS.md#4-test-3--unconfounded-22-quantization-crossover-bf16-nf4--frozen-runl)), NF4 ROM + FP32 `runl` RAM beat frozen 7B BF16 at 36.5% of BF16 weight VRAM.
+- **What changed:** Standard SGD cannot backpropagate cleanly through 4-bit weights, and QLoRA still requires full-stack backprop and invalidates KV caches on every step. In our 7B NF4 benchmark ([docs/BENCHMARKS.md](BENCHMARKS.md#4-test-3--unconfounded-22-quantization-crossover-bf16-nf4--frozen-runl)), NF4 ROM + FP32 `runl` RAM beat frozen 7B BF16 at 36.3% of BF16 weight VRAM.
 - **Open bottleneck:** The readout ceiling—a post-backbone head refines the output distribution without changing intermediate attention routing.
 
 ### 2. Shared-Trunk Multi-Tenant Personalization with Exact Tenant Deletion

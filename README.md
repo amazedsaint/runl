@@ -162,7 +162,7 @@ See [docs/THEOREMS.md](docs/THEOREMS.md) for the plain-English walkthrough of ev
 We evaluated `runl` across 3.3M+ tokens on five post-cutoff repositories (created late 2025 through mid-2026) at `W = 4,096` using `Qwen2.5-1.5B-Instruct`, `Qwen2.5-7B-Instruct`, and `Meta-Llama-3.1-8B-Instruct`, along with 2,000 unseen greedy code completions, 500 general Do-No-Harm prompts, and a 2×2 BF16/NF4 quantization crossover matrix:
 
 - **Speed and memory vs. backbone Online-LoRA:** Because adaptation sits after the frozen backbone (no backbone backprop and no KV-cache invalidation), `runl` runs `4.47×` faster at 1.5B, `5.33×` faster at 7B, and `6.66×` faster at 8B, while using 48–62% less peak VRAM.
-- **4-bit NF4 crossover at 7B:** On `Qwen2.5-7B-Instruct` (`W = 4,096`), immutable 4-bit NF4 weights paired with an FP32 `runl` sidecar beat frozen full-precision 7B BF16 perplexity on both tested codebases (`2.094` vs. `2.114` on `MiroFish`; `4.750` vs. `4.770` on `graphify`) at 36.5% of BF16 weight VRAM (`5.3 GB` vs. `14.6 GB`).
+- **4-bit NF4 crossover at 7B:** On `Qwen2.5-7B-Instruct` (`W = 4,096`), immutable 4-bit NF4 weights paired with an FP32 `runl` sidecar beat frozen full-precision 7B BF16 perplexity on both tested codebases (`2.094` vs. `2.114` on `MiroFish`; `4.750` vs. `4.770` on `graphify`) at 36.3% of BF16 weight VRAM (`5.3 GB` vs. `14.6 GB`).
 - **Online perplexity and selective shielding:** All 18 model-by-stream runs at `W = 4,096` produced strictly negative 95% bootstrap CIs. Adding the zero-init recalibration head pushed 7B gains to `-1.62%` through `-2.72%` while skipping 37–54% of confident tokens.
 - **Slow-skill consolidation and downstream decoding:** KL-anchored consolidation (`kl_beta=1.0`) with canary early stopping passed the Ladder statistical gate on 5/5 repositories (`-0.74%` to `-3.58%` unseen test perplexity), improved unseen top-1 accuracy and 32-token edit similarity (`+0.29 pp`) on all 5 repositories, held first-line exact match neutral (`+0.05 pp`, `p = 1.0`), and kept `500/500` (`100.0%`) general prompts bit-exact when `activation_deadzone=0.10` is enabled.
 - **Adversarial checks:** Fixed-Share shut down a sleeper-agent poisoned adapter (`w_adapt = 0.9986`) within 1 unshielded token, held a `10^22+` sign-flip adapter to `+0.03%`, matched float64 to `runl-verify` within `2.22e-16`, and rejected `10/10` malformed verifier payloads.
@@ -216,6 +216,15 @@ runl/
 │       ├── DynamicSkillPool.lean     # Growing-pool Fixed-Share skill spawning
 │       ├── AntiVacuity.lean     # Concrete satisfiability witnesses & negative mutations
 │       └── Audit.lean           # `#print axioms` CI audit across all 43 theorems
+├── papers/
+│   ├── README.md                # Paper overview, figures, trust boundary & BibTeX
+│   ├── runl_paper.pdf           # Compiled 19-page academic manuscript
+│   ├── runl_paper.tex           # Self-contained LaTeX source
+│   ├── references.bib           # BibTeX bibliography
+│   ├── Makefile                 # One-command figure + PDF build
+│   ├── figures/                 # Vector PDF and 300-DPI PNG figures
+│   └── scripts/
+│       └── generate_figures.py  # Reproducible figure generator
 ├── python/runl/
 │   ├── __init__.py
 │   ├── types.py                 # Exact `Fraction` codecs & core dataclasses
@@ -232,8 +241,9 @@ runl/
 
 ---
 
-## Documentation and Contributing
+## Documentation, Paper, and Contributing
 
+- [papers/README.md](papers/README.md) ([PDF](papers/runl_paper.pdf), [LaTeX](papers/runl_paper.tex)) — Self-contained academic manuscript covering the Lean 4 kernel, architecture, empirical results, and negative findings
 - [docs/THEOREMS.md](docs/THEOREMS.md) — Walkthrough of the Lean 4 proofs and anti-vacuity checks
 - [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) — Python and PyTorch usage guide
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — Verified empirical results, negative findings, and adversarial tests

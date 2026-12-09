@@ -18,7 +18,7 @@ Every experiment below enforces three hygiene controls:
 | Hard target-surprise gating | Disproved | Filtering online updates by `base_loss(h, y) > tau` causes Bayes label-selection bias (`P(y \| h, L_base > tau) != P(y \| h)`), degrading raw adapters by `+3.4%` to `+32.1%`. Selective updates must gate on input-only features (`margin_base(h) <= tau_conf`) or importance-weighted soft sampling. |
 | Self-training vs. quarantine | Proved (Lean 4) + validated | Updating on 50% simulated model-generated blocks degraded PPL by `+1.52%`; quarantining generated tokens stayed strictly below base. |
 | KL-anchored slow skills | Validated | Unregularized 3-epoch offline consolidation overfit `+3.2%` to `+14.0%` on unseen files (caught by `canary_passes_ladder`). Adding KL-anchoring (`CE + kl_beta * KL(p_base \|\| p_adapt)`), a slow recalib head, and canary early stopping flipped 5/5 repos to `ladder=True` (`-0.74%` to `-3.58%` unseen test PPL). |
-| 4-bit NF4 ROM / FP32 RAM | Validated (7B crossover) | On `Qwen2.5-7B-Instruct` (`W = 4,096`), 4-bit NF4 + FP32 `runl` beat frozen full-precision 7B BF16 on 2/2 post-cutoff repos (`2.094` vs. `2.114` on `MiroFish`; `4.750` vs. `4.770` on `graphify`) at 36.5% of BF16 weight VRAM (`5.3 GB` vs. `14.6 GB`), with zero 4-bit backprop and zero KV invalidation. |
+| 4-bit NF4 ROM / FP32 RAM | Validated (7B crossover) | On `Qwen2.5-7B-Instruct` (`W = 4,096`), 4-bit NF4 + FP32 `runl` beat frozen full-precision 7B BF16 on 2/2 post-cutoff repos (`2.094` vs. `2.114` on `MiroFish`; `4.750` vs. `4.770` on `graphify`) at 36.3% of BF16 weight VRAM (`5.3 GB` vs. `14.6 GB`), with zero 4-bit backprop and zero KV invalidation. |
 | Greedy decoding & Do-No-Harm | Validated (mixed on EM) | Across 2,000 unseen 7B completions, KL-anchored `runl` improved unseen top-1 accuracy (5/5 repos) and 32-token edit similarity (`+0.29 pp`, 5/5 repos), kept first-line exact match neutral (`+0.05 pp`, `p = 1.0`), and achieved `500/500` (`100.0%`) bit-exact preservation on general prompts via `activation_deadzone=0.10`. |
 | `min_base_prob` scoring trap | Caught and fixed | Applying `min_base_prob > 0` during likelihood or canary NLL evaluation zeroes `p_adapt(y)` on rare tokens (`p_base(y) < min_base_prob`), adding `+ln(1 / w_base)` fake nats per rare token. Keep `min_base_prob=0.0` during scoring. |
 
@@ -26,7 +26,7 @@ Every experiment below enforces three hygiene controls:
 
 ## 2. Test 1 — Long-Context and Multi-Family Scaling (`W = 4,096`, 3.3M Tokens)
 
-We evaluated three models across two families (`Qwen2.5-1.5B-Instruct`, `Qwen2.5-7B-Instruct`, `Meta-Llama-3.1-8B-Instruct`) on five post-cutoff public GitHub repositories created between November 2025 and May 2026 (`MiroFish`, `claw-code`, `graphify`, `herdr`, `odysseus`; `200,000` source tokens per repo = `1M` code tokens per model) plus `wikitext-103-raw-v1` (`100k` tokens as a general-text control). All runs used `W = 4,096` (`stride = 2,048`), three random seeds, causal prefix `q40` margin calibration (first 4,096 tokens), and `alpha = 1e-3`.
+We evaluated three models across two families (`Qwen2.5-1.5B-Instruct`, `Qwen2.5-7B-Instruct`, `Meta-Llama-3.1-8B-Instruct`) on five post-cutoff public GitHub repositories created between November 2025 and May 2026 (`MiroFish`, `claw-code`, `graphify`, `herdr`, `odysseus`; `200,000` source tokens per repo = `1M` code tokens per model) plus `wikitext-103-raw-v1` (`100k` tokens as a general-text control). All runs used `W = 4,096` (`stride = 2,048`), three random seeds, causal prefix `q60` margin calibration (`target_skip_rate = 0.40` on the first 4,096 tokens), and `alpha = 1e-3`.
 
 ### 2.1 Wall-Clock Speed and Peak VRAM vs. Backbone Online-LoRA (`16k` Tokens, `W = 4,096`)
 
@@ -87,7 +87,7 @@ Evaluated at `W = 4,096` (`200k` tokens per code repo, `100k` tokens for `wikite
 | `7B` `graphify` | `4.770` | `4.640` (`-2.72%`) | `4.889` | **`4.750`** (`-2.84%`, beats frozen BF16) | `5.3 GB` / `8.0 GB` vs. `14.6 GB` / `17.3 GB` |
 | `7B` `wikitext103` | `6.145` | `6.100` (`-0.74%`) | `6.382` | `6.320` (`-0.97%`) | *(extra `-0.23%` pure quant repair)* |
 
-At 1.5B, 4-bit quantization loss is larger (`+3.7%` to `+8.4%`), so NF4 + `runl` closes 51–65% of the gap to frozen BF16. At 7B, quantization loss shrinks (`+1.3%` to `+2.5%`), so **4-bit NF4 + FP32 `runl` crosses over and beats frozen 7B BF16 on both post-cutoff codebases at 36.5% of BF16 weight VRAM and 46% of peak VRAM**.
+At 1.5B, 4-bit quantization loss is larger (`+3.7%` to `+8.4%`), so NF4 + `runl` closes 51–65% of the gap to frozen BF16. At 7B, quantization loss shrinks (`+1.3%` to `+2.5%`), so **4-bit NF4 + FP32 `runl` crosses over and beats frozen 7B BF16 on both post-cutoff codebases at 36.3% of BF16 weight VRAM and 46% of peak VRAM**.
 
 ---
 
