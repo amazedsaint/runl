@@ -12,6 +12,19 @@ Formally verified **Safe Online Router & Canary Firewall** for any LLM fleet (wi
 
 ---
 
+## Practical Use Cases at a Glance
+
+If you run more than one model, prompt, RAG pipeline, or LoRA in production, `runl` solves four day-to-day problems out of the box—each backed by a runnable script in [`examples/`](examples/) and detailed in [docs/USE_CASES.md](docs/USE_CASES.md):
+
+| Practical Scenario | What `runl` Does Automatically | Try It Now |
+|---|---|---|
+| **Cost/quality cascade** | Shifts traffic to a 5× cheaper small/quantized model when tasks are easy, shuts down a silently corrupted "sleeper" route in 1 audit, and auto-escalates back to your flagship model when difficulty spikes. | [`examples/01_cost_quality_cascade.py`](examples/01_cost_quality_cascade.py) |
+| **Safe prompt / model rollouts** | Blocks rollouts that improve global averages while breaking 1–2% JSON schemas, spiking p99 latency, regressing a critical slice (e.g., `billing`), or drifting mid-deploy (TOCTOU)—with 1-call exact rollback. | [`examples/02_canary_prompt_rollout.py`](examples/02_canary_prompt_rollout.py) |
+| **Hot-spawning & outage failover** | Admits new model releases at conservative mass (`beta`), fails closed to `baseline` on HTTP 500/429/timeouts with zero dropped requests, and auto-retires routes that degrade post-deploy. | [`examples/03_dynamic_fleet_autodemote.py`](examples/03_dynamic_fleet_autodemote.py) |
+| **Compliance & exact unlearning** | Quarantines unverified model-generated feedback (2-trace noninterference) and restores exact counterfactual state via checkpoint replay when deleting poisoned tenant overrides. | [`examples/04_tenant_isolation_and_unlearning.py`](examples/04_tenant_isolation_and_unlearning.py) |
+
+---
+
 ## Why a Verified Router & Canary Firewall?
 
 Rolling out prompts, LoRAs, quantized checkpoints, or multi-model routing policies in production breaks in five repeatable ways:
@@ -203,11 +216,17 @@ runl/
 ├── LICENSE
 ├── pyproject.toml               # Zero-dep core SDK + `runl` CLI + `[torch,dev]` extras
 ├── docs/
+│   ├── USE_CASES.md             # Plain-English mental model, 6 production playbooks & tuning guide
 │   ├── THEOREMS.md              # Walkthrough of all 51 Lean 4 proofs & anti-vacuity checks
 │   ├── SDK_GUIDE.md             # SafeFleetRouter, CanaryFirewall, providers & PyTorch guide
 │   ├── BENCHMARKS.md            # Fleet verification, live LLM benchmarks & negative findings
 │   ├── ARCHITECTURES.md         # Downstream serving & continual-learning architectures
 │   └── badges/                  # Self-hosted status badges
+├── examples/
+│   ├── 01_cost_quality_cascade.py           # Cost/quality cascade, escalation & sleeper shutdown
+│   ├── 02_canary_prompt_rollout.py          # 4-layer CanaryFirewall, slice guard, TOCTOU & rollback
+│   ├── 03_dynamic_fleet_autodemote.py       # Hot-spawning new models, failover & auto-demotion
+│   └── 04_tenant_isolation_and_unlearning.py # Provenance quarantine & counterfactual unlearning
 ├── lean/
 │   ├── lakefile.toml            # Zero-Mathlib Lean 4.36.0 project (`Runl`, `runl-verify`)
 │   ├── lean-toolchain
@@ -257,8 +276,10 @@ runl/
 
 ---
 
-## Documentation, Paper, and Contributing
+## Documentation, Examples, Paper, and Contributing
 
+- [docs/USE_CASES.md](docs/USE_CASES.md) — Plain-English walkthrough, 6 practical production playbooks, and parameter tuning cheat sheet
+- [`examples/`](examples/) — Standalone runnable scripts for cost/quality cascades, canary rollouts, dynamic failover, and tenant unlearning
 - [docs/SDK_GUIDE.md](docs/SDK_GUIDE.md) — `SafeFleetRouter`, `CanaryFirewall`, HTTP providers, and optional PyTorch guide
 - [docs/THEOREMS.md](docs/THEOREMS.md) — Walkthrough of all 51 Lean 4 proofs and anti-vacuity checks
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — Exhaustive fleet tests, live LLM benchmarks, and negative findings

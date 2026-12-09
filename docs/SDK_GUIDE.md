@@ -2,6 +2,8 @@
 
 `runl` provides a zero-dependency Python SDK for **Universal Safe Online Routing and Canary Firewalling across any LLM fleet** (OpenAI, Anthropic, vLLM, SGLang, Ollama, custom RAG/prompt pipelines, or local models), backed by exact `fractions.Fraction` arithmetic and the compiled Lean 4 verifier (`runl-verify`), plus an optional PyTorch post-backbone runtime adapter (`runl[torch]`).
 
+> **New to `runl`?** Start with [docs/USE_CASES.md](USE_CASES.md) and the runnable scripts in [`examples/`](../examples/) for plain-English explanations and end-to-end production playbooks.
+
 ---
 
 ## Installation
@@ -68,6 +70,18 @@ assert res.response.ok is True
 cert = router.certify_with_lean(all_windows=True)
 assert cert["ok"] and cert["continuity_ok"]
 ```
+
+### Converting Fleet Signals into Exact Likelihoods (`runl.scoring`)
+
+Every audit step needs strictly positive exact `Fraction` likelihoods across all active routes. Pick the converter that matches your verifier:
+
+| Signal Type | Function | Typical Use |
+|---|---|---|
+| Pass/fail check (JSON schema, unit tests, SQL exec, thumbs up/down) | `binary_outcome_to_likelihood(passed, eps=Fraction(1, 20))` | Tool-calling, code generation, structured extraction |
+| Scalar quality/judge score in `[0, 1]` | `score_to_likelihood(score, temperature=0.1, p_min=1e-4)` | Rubric grading, edit similarity, ROUGE/BLEU |
+| Multi-objective quality + latency + cost | `utility_to_likelihood(quality, latency_ms=..., cost_usd=..., ...)` | Flagship-vs-cheap-draft cost/quality cascades |
+| Token / sequence natural logprob (`<= 0`) | `logprob_to_likelihood(logprob, p_min=1e-6)` | Perplexity / likelihood ensembles (handles underflow `< -745` safely) |
+| Partial outage / unhealthy route substitution | `safe_likelihoods(likes, healthy_mask, base_idx=0)` | Substitutes baseline likelihood so crashed arms never poison ratios |
 
 ### Connecting Real HTTP Providers (`OpenAICompatibleRoute`, `AnthropicRoute`, `TimeoutProtectedRoute`)
 
