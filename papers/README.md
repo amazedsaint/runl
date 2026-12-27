@@ -10,6 +10,8 @@ Email: [amazedsaint@gmail.com](mailto:amazedsaint@gmail.com) · X: [@amazedsaint
 - **Reproducible Figure Script:** [scripts/generate_figures.py](scripts/generate_figures.py)
 - **Build Instructions:** `make all` inside `papers/` (requires `pdflatex`, `bibtex`, and `matplotlib`)
 
+> **The paper describes an earlier version of the code.** The paper and the abstract below give 43 audited theorems and 4,088 lines of Lean. The repository now has 51 audited theorems and 4,589 lines. The [axiom audit](../lean/Runl/Audit.lean) is the current list. The figure script draws from numbers written in the script itself. The raw GPU measurements are [not in the repository](../docs/BENCHMARKS.md#what-can-be-rerun-from-this-repository).
+
 ---
 
 ## Abstract

@@ -1,6 +1,6 @@
 # Formal Verification Guide (`lean/Runl/`)
 
-This guide explains every Lean 4 theorem in `runl` in plain English, along with its exact mathematical statement, why it matters, and how anti-vacuity is enforced.
+This guide explains the audited Lean 4 theorems in `runl` in plain English, along with the exact mathematical statements, why they matter, and how anti-vacuity is enforced.
 
 All proofs are written in **Lean 4.36.0** using only core `Std` (zero Mathlib dependency). Every theorem builds with **0 errors**, **0 warnings**, **0 `sorry`**, **0 `native_decide`**, and depends exclusively on standard Lean axioms (`propext`, `Classical.choice`, `Quot.sound`). Total: **51 audited library theorems** in `lean/Runl/` plus proved tail-recursive evaluator equivalences in `lean/Main.lean`.
 
@@ -16,7 +16,7 @@ Why exact rationals? Instead of approximating logarithms in floating point, `run
   $$w_0(e_0) \cdot (1-\alpha)^{T-1-k} \cdot \left(\frac{\alpha}{E}\right)^k \cdot \prod_{t=0}^{T-1} p_t(e_t) \le M_T.$$
 - **`fixed_share_base_floor`**: Specializing $k = 0$ to the frozen base model $e_{\text{base}}$ yields $w_0(e_{\text{base}})(1-\alpha)^{T-1} L_T(e_{\text{base}}) \le M_T$ (a bounded linear-in-$T$ overhead of $\approx \alpha T$ nats; note that this is a bounded cost, not zero harm, unless $\alpha = 0$ or paired with `MarginShield`).
 - **`requantizeWeights_base_ge` & `requantizeWeights_onSimplex`**: Exact floor-grid checkpoint compaction onto $1/D$ ($D \ge E > 0$) preserves simplex membership and never reduces the baseline weight ($w(e_{\text{base}}) \le \tilde{w}(e_{\text{base}})$).
-- **`fixed_share_window_invariant` & `multiWindow_base_floor`**: Composing $K$ audit windows separated by `requantizeWeights` adds **zero** extra base-floor regret across arbitrarily many windows:
+- **`fixed_share_window_invariant` & `multiWindow_base_floor`**: Composing $K$ audit windows separated by `requantizeWeights` keeps the base floor across arbitrarily many windows. The exponent is the total number of steps $T$, so the bound is weaker than the single-window floor above by one factor $1-\alpha$ (about $\alpha$ nats), however many windows there are:
   $$w_0(e_{\text{base}}) \cdot (1-\alpha)^{\sum_k |W_k|} \cdot L_{\text{flat}}(e_{\text{base}}) \le M_{\text{multi}}.$$
 - **`safeLikelihoods_pos`, `bayesPosterior_const`, `cb_all_tripped_zero_regret`, `cb_base_floor`**: Substituting baseline likelihood $p_t(e_{\text{base}})$ for unhealthy/crashed challenger routes preserves positive likelihoods and prevents posterior poisoning; fail-closed circuit-breaker trips (`tripped = true`) tighten the base-floor exponent to $n_{\text{untripped}} - 1$ (and achieve exact zero regret when all steps trip).
 
@@ -91,6 +91,15 @@ Core theorems are paired with concrete satisfiability witnesses (including Fixed
 - `bounded_purge_not_counterfactual_unlearning`
 
 In `lean/Main.lean`, the executable verifier `runl-verify` replaces unmemoized function-closure iteration with strict tail-recursive `Array Rat` state (`fixedShareStepArr`, `shieldedCumLikelihoodArr`) and proves extensional equivalence to the kernel specification (`fixedShareStepArr_eq`, `shieldedCumLikelihoodArr_eq`), keeping verification `O(E · T)` in time and `O(1)` in stack depth while checking post-birth dynamic-pool retention and step-by-step continual orthogonality.
+
+The four verifier commands do not all rest on the same evidence:
+
+| Command | How it relates to the Lean library |
+|---|---|
+| `verify_fixed_share` | Runs the array evaluators that are proved equal to the specification. |
+| `verify_dynamic_pool` | Calls the library function `runDynamicPool` directly. |
+| `verify_receipt_chain` | Rechecks the ledger with separate code. No theorem connects it to the library definitions. |
+| `verify_continual_learning` | Recomputes the learner with separate array code. No theorem connects it to the library definitions. |
 
 To reproduce the complete build and axiom audit:
 

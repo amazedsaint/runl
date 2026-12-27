@@ -2,6 +2,14 @@
 
 This document separates what `runl` proves mathematically in Lean 4 (unconditional safety-envelope invariants) from what we have measured empirically—and what we disproved—on frozen language models.
 
+## What can be rerun from this repository
+
+| Results | Can you repeat them from here? |
+|---|---|
+| Lean build, axiom audit and the test matrix in section 6.1 | Yes. Run the [commands in the front page](../README.md#quickstart). The two PyTorch tests are skipped if PyTorch is missing. |
+| `runl bench` (synthetic fleet and canary run) | Yes, with `python3 -m runl.cli bench`, after building the Lean project. |
+| GPU and language-model measurements in sections 1 to 5 and 6.2 | No. The repository has no benchmark script, data manifest, seed list or raw log for them. Read them as the author's recorded measurements. |
+
 Every experiment below enforces three hygiene controls:
 - Bit-exact readout parity at startup (`max |model(x).logits - lm_head(hidden_states[-1])| == 0.0`).
 - Strict prequential ordering (score chunk `k` before any gradient from chunk `k` touches the adapter).

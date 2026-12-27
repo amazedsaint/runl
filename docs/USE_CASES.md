@@ -26,7 +26,7 @@ Most teams already have **multiple ways to answer the same LLM request**: a reli
 | Save 50–80% inference spend by using a cheap/small model when tasks are easy, while auto-escalating to a flagship model on hard tasks | `SafeFleetRouter` + `utility_to_likelihood` | [`examples/01_cost_quality_cascade.py`](../examples/01_cost_quality_cascade.py) |
 | Ship prompt, model, quantization, or RAG updates without breaking JSON schemas, p99 latency, or critical user slices | `CanaryFirewall` + `HardGuardrailConfig` | [`examples/02_canary_prompt_rollout.py`](../examples/02_canary_prompt_rollout.py) |
 | Hot-add new models into production and automatically retire them if they silently degrade or suffer an outage | `FleetDeploymentController` + `TimeoutProtectedRoute` | [`examples/03_dynamic_fleet_autodemote.py`](../examples/03_dynamic_fleet_autodemote.py) |
-| Prevent self-contamination on model outputs and prove exact "right-to-be-forgotten" unlearning for tenant overrides | `Provenance.GENERATED` quarantine + `unlearn_override_segment` | [`examples/04_tenant_isolation_and_unlearning.py`](../examples/04_tenant_isolation_and_unlearning.py) |
+| Prevent self-contamination on model outputs and rebuild tenant overrides as if a deleted segment had never been admitted (needs a complete log and a checkpoint from before that segment) | `Provenance.GENERATED` quarantine + `unlearn_override_segment` | [`examples/04_tenant_isolation_and_unlearning.py`](../examples/04_tenant_isolation_and_unlearning.py) |
 | Route across live OpenAI, Anthropic, vLLM, SGLang, or Ollama HTTP endpoints with failover | `OpenAICompatibleRoute` + `AnthropicRoute` | [Use Case 5 below](#use-case-5--multi-provider-http-routing-openai-vllm-anthropic-ollama) |
 | Adapt a local 4-bit quantized model to a private codebase without 4-bit backprop or KV invalidation | `runl[torch]` (`MarginGatedLadderAdapter`) | [Use Case 6 below](#use-case-6--local-4-bit-quantized-edge-adaptation-optional-runltorch) |
 
@@ -239,7 +239,7 @@ In our 7B benchmark ([docs/BENCHMARKS.md](BENCHMARKS.md#4-test-3--unconfounded-2
 | `activation_deadzone` | `0.10` | Emit bit-exact `baseline` whenever challenger mass is `< 10%` (eliminates near-tie flips on off-domain traffic). |
 | `alpha` | `1/1000` (stable) to `1/100` (fast-shifting) | Fixed-Share switching rate. Larger `alpha` recovers faster after regime shifts or sleeper attacks, at a slightly higher linear switching tax `~alpha * T`. |
 | `audit_rate` | `0.02`–`0.10` in prod (`1.0` in eval/offline) | Fraction of requests fanned out for full-info shadow audits. Extra shadow compute cost is `audit_rate * (K - 1)`. |
-| `requantize_every` | `256`–`500` | Closes an audit window and floor-compacts denominators onto `1 / max_denominator` (Lean-proved zero extra base-floor regret via `multiWindow_base_floor`). |
+| `requantize_every` | `256`–`500` | Closes an audit window and floor-compacts denominators onto `1 / max_denominator` (the base floor survives with one extra factor `1 - alpha`, proved in Lean as `multiWindow_base_floor`). |
 | `use_msprt` vs. `z_threshold` | `use_msprt=True` (continuous peeking) or `z_threshold=2.5` (fixed batch) | Use `mSPRT` if operators or CI poll canary dashboards repeatedly; use fixed `z = 2.5` for single-shot offline canary batches. |
 | `HardGuardrailConfig` | `max_schema_break_rate=0.005`, `max_p99_latency_ratio=1.5`, `max_slice_regression=0.02` | Hard vetoes that can never be masked by a favorable global average. |
 
